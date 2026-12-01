@@ -1,0 +1,705 @@
+const express = require('express');
+const cors = require('cors');
+const path = require('path');
+const crypto = require('crypto');
+const { initDatabase } = require('./database/db');
+const whatsappBot = require('./services/whatsappBot');
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+app.use(cors());
+app.use(express.json());
+
+function parseCookies(req) {
+  const list = {};
+  const rc = req.headers.cookie;
+  if (!rc) return list;
+  rc.split(';').forEach((cookie) => {
+    const parts = cookie.split('=');
+    const key = parts.shift().trim();
+    const val = decodeURIComponent(parts.join('='));
+    if (key) list[key] = val;
+  });
+  return list;
+}
+
+function timeToMinutes(hhmm) {
+  const [h, m] = hhmm.split(':').map(Number);
+  return h * 60 + m;
+}
+
+function minutesToTime(totalMinutes) {
+  const h = String(Math.floor(totalMinutes / 60)).padStart(2, '0');
+  const m = String(totalMinutes % 60).padStart(2, '0');
+  return `${h}:${m}`;
+}
+
+function intervalsOverlap(startA, endA, startB, endB) {
+  return startA < endB && endA > startB;
+}
+
+function getDayOfWeekFromISO(dateStr) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  return new Date(y, m - 1, d).getDay();
+}
+
+function generateSlug(nombre, db) {
+  let base = nombre
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)/g, '');
+  if (!base) base = 'barberia-datey';
+
+  let candidate = base;
+  let counter = 2;
+  while (db.queryOne('SELECT id FROM negocios WHERE slug = ?', [candidate])) {
+    candidate = `${base}-${counter}`;
+    counter++;
+  }
+  return candidate;
+}
+
+function generateUsername(rawUser, nombre, db) {
+  let base = (rawUser || nombre)
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9_]+/g, '')
+    .slice(0, 20);
+  if (!base) base = 'barberia';
+
+  let candidate = base;
+  let counter = 2;
+  while (db.queryOne('SELECT id FROM negocios WHERE usuario = ?', [candidate])) {
+    candidate = `${base}${counter}`;
+    counter++;
+  }
+  return candidate;
+}
+
+async function startServer() {
+  const db = await initDatabase();
+
+  // Inicializar servicio de Chatbot WhatsApp en segundo plano
+  whatsappBot.initialize(db);
+
+  // Protección estricta a nivel servidor: ningún usuario sin sesión de administrador puede abrir admin.html
+  app.use((req, res, next) => {
+    if (req.path === '/admin.html' || req.path === '/admin') {
+      const cookies = parseCookies(req);
+      const token = cookies.datey_session;
+      if (!token) {
+        return res.redirect('/');
+      }
+      const session = db.queryOne('SELECT negocio_id FROM sesiones WHERE token = ?', [token]);
+      if (!session) {
+        res.setHeader('Set-Cookie', 'datey_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax');
+        return res.redirect('/');
+      }
+    }
+    next();
+  });
+
+  // Ruta privada exclusiva para inicio de sesión de administradores/dueños
+  app.get('/acceso-admin', (req, res) => {
+    const cookies = parseCookies(req);
+    if (cookies.datey_session) {
+      const session = db.queryOne('SELECT negocio_id FROM sesiones WHERE token = ?', [cookies.datey_session]);
+      if (session) {
+        return res.redirect('/admin.html');
+      }
+    }
+    res.sendFile(path.join(__dirname, 'public', 'acceso-admin.html'));
+  });
+
+  app.use(express.static(path.join(__dirname, 'public')));
+
+  // Middleware de autenticación API (acepta Bearer Token o Cookie HttpOnly)
+  function requireAuth(req, res, next) {
+    const authHeader = req.headers.authorization || '';
+    const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
+    const cookies = parseCookies(req);
+    const token = bearerToken || cookies.datey_session;
+
+    if (!token) {
+      return res.status(401).json({ error: 'Acceso denegado. Se requiere autenticación de administrador.' });
+    }
+    const session = db.queryOne('SELECT negocio_id FROM sesiones WHERE token = ?', [token]);
+    if (!session) {
+      return res.status(401).json({ error: 'Sesión expirada o inválida.' });
+    }
+    req.negocioId = session.negocio_id;
+    req.token = token;
+    next();
+  }
+
+  // ==========================================================================
+  // AUTENTICACIÓN DE ADMINISTRADORES (PRIVADA)
+  // ==========================================================================
+  app.post('/api/auth/register', (req, res) => {
+    const { nombre, usuario, email, password, telefono, giro, direccion } = req.body;
+    if (!nombre || !email || !password || !telefono) {
+      return res.status(400).json({ error: 'Nombre del negocio, correo, contraseña y teléfono son obligatorios.' });
+    }
+    if (String(password).length < 4) {
+      return res.status(400).json({ error: 'La contraseña debe tener al menos 4 caracteres.' });
+    }
+
+    const cleanEmail = email.trim().toLowerCase();
+    const existingEmail = db.queryOne('SELECT id FROM negocios WHERE email = ?', [cleanEmail]);
+    if (existingEmail) {
+      return res.status(409).json({ error: 'Ya existe una cuenta registrada con ese correo electrónico.' });
+    }
+
+    const cleanUsuario = generateUsername(usuario, nombre, db);
+    if (usuario && db.queryOne('SELECT id FROM negocios WHERE usuario = ?', [usuario.trim().toLowerCase()])) {
+      return res.status(409).json({ error: 'Ese nombre de usuario ya está en uso. Elige otro.' });
+    }
+
+    const slug = generateSlug(nombre, db);
+    const bizId = db.runSql(
+      `INSERT INTO negocios (nombre, slug, usuario, email, password_hash, giro, descripcion, aviso_destacado, direccion, telefono, instagram, color_tema, plan)
+       VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?, '', 'indigo', 'Plan Pro ($199 MXN/mes)')`,
+      [
+        nombre.trim(),
+        slug,
+        cleanUsuario,
+        cleanEmail,
+        db.hashPassword(password),
+        (giro || 'Barbería').trim(),
+        'Reserva tu cita en línea en segundos, sin filas ni esperas.',
+        (direccion || 'Veracruz, Ver.').trim(),
+        telefono.trim()
+      ]
+    );
+
+    db.seedDefaultScheduleForBusiness(bizId);
+    db.runSql(
+      'INSERT INTO servicios (negocio_id, nombre, descripcion, precio, duracion_min, activo) VALUES (?, ?, ?, ?, ?, 1)',
+      [bizId, 'Corte de Cabello', 'Corte profesional personalizado con reservación previa.', 180, 30]
+    );
+
+    const token = crypto.randomBytes(24).toString('hex');
+    db.runSql('INSERT INTO sesiones (token, negocio_id) VALUES (?, ?)', [token, bizId]);
+
+    res.setHeader('Set-Cookie', `datey_session=${token}; Path=/; HttpOnly; SameSite=Lax`);
+
+    const negocio = db.queryOne(
+      'SELECT id, nombre, slug, usuario, email, giro, descripcion, aviso_destacado, direccion, telefono, instagram, color_tema, plan FROM negocios WHERE id = ?',
+      [bizId]
+    );
+    res.status(201).json({ token, negocio });
+  });
+
+  app.post('/api/auth/login', (req, res) => {
+    const { identifier, email, password } = req.body;
+    const rawId = (identifier || email || '').trim().toLowerCase();
+    if (!rawId || !password) {
+      return res.status(400).json({ error: 'Ingresa tu usuario o correo y tu contraseña.' });
+    }
+
+    const user = db.queryOne(
+      'SELECT * FROM negocios WHERE LOWER(usuario) = ? OR LOWER(email) = ?',
+      [rawId, rawId]
+    );
+    if (!user || user.password_hash !== db.hashPassword(password)) {
+      return res.status(401).json({ error: 'Usuario/correo o contraseña incorrectos.' });
+    }
+
+    const token = crypto.randomBytes(24).toString('hex');
+    db.runSql('INSERT INTO sesiones (token, negocio_id) VALUES (?, ?)', [token, user.id]);
+
+    res.setHeader('Set-Cookie', `datey_session=${token}; Path=/; HttpOnly; SameSite=Lax`);
+
+    const { password_hash, ...safeBiz } = user;
+    res.json({ token, negocio: safeBiz });
+  });
+
+  app.post('/api/auth/logout', requireAuth, (req, res) => {
+    db.runSql('DELETE FROM sesiones WHERE token = ?', [req.token]);
+    res.setHeader('Set-Cookie', 'datey_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax');
+    res.json({ message: 'Sesión cerrada.' });
+  });
+
+  // ==========================================================================
+  // ENDPOINTS PÚBLICOS (100% ORIENTADOS AL CLIENTE, SIN ACCESO ADMIN)
+  // ==========================================================================
+  app.get('/api/public/negocios', (req, res) => {
+    const list = db.queryAll(`
+      SELECT n.id, n.nombre, n.slug, n.giro, n.descripcion, n.aviso_destacado, n.direccion, n.telefono, n.instagram, n.color_tema,
+             (SELECT COUNT(*) FROM servicios s WHERE s.negocio_id = n.id AND s.activo = 1) AS total_servicios
+      FROM negocios n
+      ORDER BY n.id ASC
+    `);
+    res.json(list);
+  });
+
+  app.get('/api/public/negocio/:slug', (req, res) => {
+    const biz = db.queryOne(
+      'SELECT id, nombre, slug, giro, descripcion, aviso_destacado, direccion, telefono, instagram, color_tema FROM negocios WHERE slug = ?',
+      [req.params.slug]
+    );
+    if (!biz) return res.status(404).json({ error: 'Local no encontrado.' });
+
+    const servicios = db.queryAll(
+      'SELECT * FROM servicios WHERE negocio_id = ? AND activo = 1 ORDER BY id ASC',
+      [biz.id]
+    );
+    res.json({ negocio: biz, servicios });
+  });
+
+  app.get('/api/public/disponibilidad', (req, res) => {
+    const { slug, fecha, servicio_id } = req.query;
+    if (!slug || !fecha) {
+      return res.status(400).json({ error: 'Negocio y fecha son obligatorios.' });
+    }
+
+    const biz = db.queryOne('SELECT id FROM negocios WHERE slug = ?', [slug]);
+    if (!biz) return res.status(404).json({ error: 'Local no encontrado.' });
+
+    const servicio = servicio_id
+      ? db.queryOne('SELECT * FROM servicios WHERE id = ? AND negocio_id = ?', [servicio_id, biz.id])
+      : db.queryOne('SELECT * FROM servicios WHERE negocio_id = ? AND activo = 1 LIMIT 1', [biz.id]);
+
+    const duracion = servicio ? servicio.duracion_min : 30;
+    const diaSemana = getDayOfWeekFromISO(fecha);
+    const horarioDia = db.queryOne(
+      'SELECT * FROM horarios_semanales WHERE negocio_id = ? AND dia_semana = ?',
+      [biz.id, diaSemana]
+    );
+
+    if (!horarioDia || !horarioDia.activo) {
+      return res.json({ cerrado: true, mensaje: 'Este local permanece cerrado el día seleccionado.', slots: [] });
+    }
+
+    const citasDia = db.queryAll(
+      `SELECT hora_inicio, hora_fin FROM citas WHERE negocio_id = ? AND fecha = ? AND estado != 'Cancelada'`,
+      [biz.id, fecha]
+    );
+    const bloqueosDia = db.queryAll(
+      'SELECT hora_inicio, hora_fin, motivo FROM bloqueos_horarios WHERE negocio_id = ? AND fecha = ?',
+      [biz.id, fecha]
+    );
+
+    const openMin = timeToMinutes(horarioDia.hora_apertura);
+    const closeMin = timeToMinutes(horarioDia.hora_cierre);
+    const step = 30;
+    const slots = [];
+
+    for (let current = openMin; current + duracion <= closeMin; current += step) {
+      const slotStart = current;
+      const slotEnd = current + duracion;
+      const horaStr = minutesToTime(slotStart);
+
+      const blockedObj = bloqueosDia.find((b) =>
+        intervalsOverlap(slotStart, slotEnd, timeToMinutes(b.hora_inicio), timeToMinutes(b.hora_fin))
+      );
+      const occupied = citasDia.some((c) =>
+        intervalsOverlap(slotStart, slotEnd, timeToMinutes(c.hora_inicio), timeToMinutes(c.hora_fin))
+      );
+
+      let estado = 'disponible';
+      let detalle = 'Disponible';
+      if (blockedObj) {
+        estado = 'bloqueado';
+        detalle = blockedObj.motivo;
+      } else if (occupied) {
+        estado = 'ocupado';
+        detalle = 'Horario reservado';
+      }
+
+      slots.push({ hora: horaStr, hora_fin: minutesToTime(slotEnd), estado, detalle });
+    }
+
+    res.json({ cerrado: false, horario: horarioDia, duracion_min: duracion, slots });
+  });
+
+  app.post('/api/public/citas', async (req, res) => {
+    const { slug, servicio_id, cliente_nombre, cliente_whatsapp, fecha, hora_inicio, notas } = req.body;
+    if (!slug || !servicio_id || !cliente_nombre || !cliente_whatsapp || !fecha || !hora_inicio) {
+      return res.status(400).json({ error: 'Todos los datos del cliente, servicio, fecha y hora son obligatorios.' });
+    }
+
+    const biz = db.queryOne('SELECT * FROM negocios WHERE slug = ?', [slug]);
+    if (!biz) return res.status(404).json({ error: 'Local no encontrado.' });
+
+    const servicio = db.queryOne('SELECT * FROM servicios WHERE id = ? AND negocio_id = ?', [servicio_id, biz.id]);
+    if (!servicio) return res.status(404).json({ error: 'El servicio seleccionado no pertenece a este local.' });
+
+    const startMin = timeToMinutes(hora_inicio);
+    const endMin = startMin + servicio.duracion_min;
+    const hora_fin = minutesToTime(endMin);
+
+    const bloqueos = db.queryAll('SELECT * FROM bloqueos_horarios WHERE negocio_id = ? AND fecha = ?', [biz.id, fecha]);
+    if (bloqueos.some((b) => intervalsOverlap(startMin, endMin, timeToMinutes(b.hora_inicio), timeToMinutes(b.hora_fin)))) {
+      return res.status(409).json({ error: 'El horario seleccionado está bloqueado por el negocio.' });
+    }
+
+    const citasExistentes = db.queryAll(
+      `SELECT * FROM citas WHERE negocio_id = ? AND fecha = ? AND estado != 'Cancelada'`,
+      [biz.id, fecha]
+    );
+    if (citasExistentes.some((c) => intervalsOverlap(startMin, endMin, timeToMinutes(c.hora_inicio), timeToMinutes(c.hora_fin)))) {
+      return res.status(409).json({ error: 'Ese horario acaba de ser ocupado. Por favor elige otro.' });
+    }
+
+    const folio = `DTY-${Math.floor(1000 + Math.random() * 9000)}`;
+    const id = db.runSql(
+      `INSERT INTO citas (folio, negocio_id, servicio_id, cliente_nombre, cliente_whatsapp, fecha, hora_inicio, hora_fin, estado, notas)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Confirmada', ?)`,
+      [folio, biz.id, servicio.id, cliente_nombre.trim(), cliente_whatsapp.trim(), fecha, hora_inicio, hora_fin, (notas || '').trim()]
+    );
+
+    const created = db.queryOne(
+      `SELECT c.*, s.nombre AS servicio_nombre, s.precio AS servicio_precio, s.duracion_min AS servicio_duracion
+       FROM citas c JOIN servicios s ON c.servicio_id = s.id WHERE c.id = ?`,
+      [id]
+    );
+
+    // Envío automático de confirmación por Chatbot de WhatsApp
+    const baseUrl = `${req.protocol}://${req.get('host')}`;
+    const whatsappLog = await whatsappBot.sendAutoMessage({
+      db,
+      negocio: biz,
+      cita: created,
+      tipo: 'confirmacion',
+      baseUrl
+    });
+
+    res.status(201).json({ ...created, whatsapp_notificacion: whatsappLog });
+  });
+
+  // ==========================================================================
+  // ENDPOINTS PROTEGIDOS DEL ADMINISTRADOR
+  // ==========================================================================
+  app.get('/api/admin/negocio', requireAuth, (req, res) => {
+    const biz = db.queryOne(
+      'SELECT id, nombre, slug, usuario, email, giro, descripcion, aviso_destacado, direccion, telefono, instagram, color_tema, plan FROM negocios WHERE id = ?',
+      [req.negocioId]
+    );
+    res.json(biz);
+  });
+
+  app.put('/api/admin/negocio', requireAuth, (req, res) => {
+    const { nombre, giro, descripcion, aviso_destacado, direccion, telefono, instagram, color_tema, new_password } = req.body;
+    if (!nombre || !telefono) {
+      return res.status(400).json({ error: 'El nombre del local y teléfono son obligatorios.' });
+    }
+    const allowedThemes = ['indigo', 'emerald', 'slate', 'amber', 'rose'];
+    const safeTheme = allowedThemes.includes(color_tema) ? color_tema : 'indigo';
+
+    db.runSql(
+      `UPDATE negocios
+       SET nombre = ?, giro = ?, descripcion = ?, aviso_destacado = ?, direccion = ?, telefono = ?, instagram = ?, color_tema = ?
+       WHERE id = ?`,
+      [
+        nombre.trim(),
+        (giro || '').trim(),
+        (descripcion || '').trim(),
+        (aviso_destacado || '').trim(),
+        (direccion || '').trim(),
+        telefono.trim(),
+        (instagram || '').trim(),
+        safeTheme,
+        req.negocioId
+      ]
+    );
+
+    if (new_password && String(new_password).trim().length >= 4) {
+      db.runSql('UPDATE negocios SET password_hash = ? WHERE id = ?', [db.hashPassword(new_password.trim()), req.negocioId]);
+    }
+
+    const updated = db.queryOne(
+      'SELECT id, nombre, slug, usuario, email, giro, descripcion, aviso_destacado, direccion, telefono, instagram, color_tema, plan FROM negocios WHERE id = ?',
+      [req.negocioId]
+    );
+    res.json(updated);
+  });
+
+  // Chatbot WhatsApp (Estado, QR y Registro de Envíos Automáticos)
+  app.get('/api/admin/whatsapp/status', requireAuth, (req, res) => {
+    res.json(whatsappBot.getStatus());
+  });
+
+  app.post('/api/admin/whatsapp/init', requireAuth, async (req, res) => {
+    const st = await whatsappBot.initialize(db);
+    res.json(st);
+  });
+
+  app.get('/api/admin/whatsapp/mensajes', requireAuth, (req, res) => {
+    const rows = db.queryAll(
+      'SELECT * FROM mensajes_whatsapp WHERE negocio_id = ? ORDER BY id DESC LIMIT 50',
+      [req.negocioId]
+    );
+    res.json(rows);
+  });
+
+  // Servicios
+  app.get('/api/admin/servicios', requireAuth, (req, res) => {
+    res.json(db.queryAll('SELECT * FROM servicios WHERE negocio_id = ? ORDER BY id ASC', [req.negocioId]));
+  });
+
+  app.post('/api/admin/servicios', requireAuth, (req, res) => {
+    const { nombre, descripcion, precio, duracion_min } = req.body;
+    if (!nombre || precio === undefined || Number(precio) < 0) {
+      return res.status(400).json({ error: 'Nombre y precio válido son obligatorios.' });
+    }
+    const dur = Math.max(10, parseInt(duracion_min, 10) || 30);
+    const id = db.runSql(
+      'INSERT INTO servicios (negocio_id, nombre, descripcion, precio, duracion_min, activo) VALUES (?, ?, ?, ?, ?, 1)',
+      [req.negocioId, nombre.trim(), (descripcion || '').trim(), Number(precio), dur]
+    );
+    res.status(201).json(db.queryOne('SELECT * FROM servicios WHERE id = ?', [id]));
+  });
+
+  app.put('/api/admin/servicios/:id', requireAuth, (req, res) => {
+    const existing = db.queryOne('SELECT * FROM servicios WHERE id = ? AND negocio_id = ?', [req.params.id, req.negocioId]);
+    if (!existing) return res.status(404).json({ error: 'Servicio no encontrado.' });
+
+    const { nombre, descripcion, precio, duracion_min, activo } = req.body;
+    db.runSql(
+      `UPDATE servicios SET nombre = ?, descripcion = ?, precio = ?, duracion_min = ?, activo = ? WHERE id = ? AND negocio_id = ?`,
+      [
+        nombre !== undefined ? nombre.trim() : existing.nombre,
+        descripcion !== undefined ? descripcion.trim() : existing.descripcion,
+        precio !== undefined ? Number(precio) : existing.precio,
+        duracion_min !== undefined ? Math.max(10, parseInt(duracion_min, 10)) : existing.duracion_min,
+        activo !== undefined ? (activo ? 1 : 0) : existing.activo,
+        req.params.id,
+        req.negocioId
+      ]
+    );
+    res.json(db.queryOne('SELECT * FROM servicios WHERE id = ?', [req.params.id]));
+  });
+
+  app.delete('/api/admin/servicios/:id', requireAuth, (req, res) => {
+    const existing = db.queryOne('SELECT * FROM servicios WHERE id = ? AND negocio_id = ?', [req.params.id, req.negocioId]);
+    if (!existing) return res.status(404).json({ error: 'Servicio no encontrado.' });
+
+    const citasCount = db.queryOne('SELECT COUNT(*) AS total FROM citas WHERE servicio_id = ?', [req.params.id]);
+    if (citasCount && citasCount.total > 0) {
+      db.runSql('UPDATE servicios SET activo = 0 WHERE id = ?', [req.params.id]);
+      return res.json({ message: 'Servicio desactivado para conservar historial.' });
+    }
+    db.runSql('DELETE FROM servicios WHERE id = ?', [req.params.id]);
+    res.json({ message: 'Servicio eliminado.' });
+  });
+
+  // Horarios y Bloqueos
+  app.get('/api/admin/horarios', requireAuth, (req, res) => {
+    const rows = db.queryAll(
+      `SELECT * FROM horarios_semanales WHERE negocio_id = ?
+       ORDER BY CASE WHEN dia_semana = 0 THEN 7 ELSE dia_semana END ASC`,
+      [req.negocioId]
+    );
+    res.json(rows);
+  });
+
+  app.put('/api/admin/horarios', requireAuth, (req, res) => {
+    const { horarios } = req.body;
+    if (!Array.isArray(horarios)) return res.status(400).json({ error: 'Formato inválido.' });
+    for (const h of horarios) {
+      db.runSql(
+        'UPDATE horarios_semanales SET hora_apertura = ?, hora_cierre = ?, activo = ? WHERE id = ? AND negocio_id = ?',
+        [h.hora_apertura, h.hora_cierre, h.activo ? 1 : 0, h.id, req.negocioId]
+      );
+    }
+    res.json({ message: 'Horarios actualizados.' });
+  });
+
+  app.get('/api/admin/bloqueos', requireAuth, (req, res) => {
+    res.json(db.queryAll('SELECT * FROM bloqueos_horarios WHERE negocio_id = ? ORDER BY fecha ASC, hora_inicio ASC', [req.negocioId]));
+  });
+
+  app.post('/api/admin/bloqueos', requireAuth, (req, res) => {
+    const { fecha, hora_inicio, hora_fin, motivo } = req.body;
+    if (!fecha || !hora_inicio || !hora_fin || !motivo) {
+      return res.status(400).json({ error: 'Todos los campos del bloqueo son obligatorios.' });
+    }
+    if (timeToMinutes(hora_fin) <= timeToMinutes(hora_inicio)) {
+      return res.status(400).json({ error: 'La hora de fin debe ser posterior a la de inicio.' });
+    }
+    const id = db.runSql(
+      'INSERT INTO bloqueos_horarios (negocio_id, fecha, hora_inicio, hora_fin, motivo) VALUES (?, ?, ?, ?, ?)',
+      [req.negocioId, fecha, hora_inicio, hora_fin, motivo.trim()]
+    );
+    res.status(201).json(db.queryOne('SELECT * FROM bloqueos_horarios WHERE id = ?', [id]));
+  });
+
+  app.delete('/api/admin/bloqueos/:id', requireAuth, (req, res) => {
+    db.runSql('DELETE FROM bloqueos_horarios WHERE id = ? AND negocio_id = ?', [req.params.id, req.negocioId]);
+    res.json({ message: 'Bloqueo eliminado.' });
+  });
+
+  // Citas
+  app.get('/api/admin/citas', requireAuth, (req, res) => {
+    const { fecha, estado } = req.query;
+    let sql = `
+      SELECT c.*, s.nombre AS servicio_nombre, s.precio AS servicio_precio, s.duracion_min AS servicio_duracion
+      FROM citas c
+      JOIN servicios s ON c.servicio_id = s.id
+      WHERE c.negocio_id = ?
+    `;
+    const params = [req.negocioId];
+    if (fecha) {
+      sql += ' AND c.fecha = ?';
+      params.push(fecha);
+    }
+    if (estado && estado !== 'Todas') {
+      sql += ' AND c.estado = ?';
+      params.push(estado);
+    }
+    sql += ' ORDER BY c.fecha ASC, c.hora_inicio ASC';
+    res.json(db.queryAll(sql, params));
+  });
+
+  app.post('/api/admin/citas', requireAuth, async (req, res) => {
+    const { servicio_id, cliente_nombre, cliente_whatsapp, fecha, hora_inicio, notas } = req.body;
+    if (!servicio_id || !cliente_nombre || !cliente_whatsapp || !fecha || !hora_inicio) {
+      return res.status(400).json({ error: 'Todos los datos son obligatorios.' });
+    }
+    const biz = db.queryOne('SELECT * FROM negocios WHERE id = ?', [req.negocioId]);
+    const servicio = db.queryOne('SELECT * FROM servicios WHERE id = ? AND negocio_id = ?', [servicio_id, req.negocioId]);
+    if (!servicio) return res.status(404).json({ error: 'Servicio no encontrado.' });
+
+    const startMin = timeToMinutes(hora_inicio);
+    const endMin = startMin + servicio.duracion_min;
+    const hora_fin = minutesToTime(endMin);
+
+    const folio = `DTY-${Math.floor(1000 + Math.random() * 9000)}`;
+    const id = db.runSql(
+      `INSERT INTO citas (folio, negocio_id, servicio_id, cliente_nombre, cliente_whatsapp, fecha, hora_inicio, hora_fin, estado, notas)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Confirmada', ?)`,
+      [folio, req.negocioId, servicio.id, cliente_nombre.trim(), cliente_whatsapp.trim(), fecha, hora_inicio, hora_fin, (notas || '').trim()]
+    );
+
+    const created = db.queryOne(
+      `SELECT c.*, s.nombre AS servicio_nombre, s.precio AS servicio_precio
+       FROM citas c JOIN servicios s ON c.servicio_id = s.id WHERE c.id = ?`,
+      [id]
+    );
+
+    const baseUrl = `${req.protocol}://${req.get('host')}`;
+    const whatsappLog = await whatsappBot.sendAutoMessage({
+      db,
+      negocio: biz,
+      cita: created,
+      tipo: 'confirmacion',
+      baseUrl
+    });
+
+    res.status(201).json({ ...created, whatsapp_notificacion: whatsappLog });
+  });
+
+  app.put('/api/admin/citas/:id', requireAuth, async (req, res) => {
+    const existing = db.queryOne(
+      `SELECT c.*, s.duracion_min, s.nombre AS servicio_nombre, s.precio AS servicio_precio
+       FROM citas c JOIN servicios s ON c.servicio_id = s.id
+       WHERE c.id = ? AND c.negocio_id = ?`,
+      [req.params.id, req.negocioId]
+    );
+    if (!existing) return res.status(404).json({ error: 'Cita no encontrada.' });
+
+    const { estado, fecha, hora_inicio } = req.body;
+    const newFecha = fecha || existing.fecha;
+    const newStart = hora_inicio || existing.hora_inicio;
+    const newEnd = hora_inicio ? minutesToTime(timeToMinutes(hora_inicio) + existing.duracion_min) : existing.hora_fin;
+    const newEstado = estado || existing.estado;
+
+    db.runSql(
+      'UPDATE citas SET fecha = ?, hora_inicio = ?, hora_fin = ?, estado = ? WHERE id = ? AND negocio_id = ?',
+      [newFecha, newStart, newEnd, newEstado, req.params.id, req.negocioId]
+    );
+
+    const updated = db.queryOne(
+      `SELECT c.*, s.nombre AS servicio_nombre, s.precio AS servicio_precio
+       FROM citas c JOIN servicios s ON c.servicio_id = s.id WHERE c.id = ?`,
+      [req.params.id]
+    );
+
+    let whatsappLog = null;
+    // Si el administrador cancela la cita, el chatbot envía automáticamente un mensaje de disculpa
+    if (existing.estado !== 'Cancelada' && newEstado === 'Cancelada') {
+      const biz = db.queryOne('SELECT * FROM negocios WHERE id = ?', [req.negocioId]);
+      const baseUrl = `${req.protocol}://${req.get('host')}`;
+      whatsappLog = await whatsappBot.sendAutoMessage({
+        db,
+        negocio: biz,
+        cita: updated,
+        tipo: 'cancelacion_admin',
+        baseUrl
+      });
+    }
+
+    res.json({ ...updated, whatsapp_notificacion: whatsappLog });
+  });
+
+  // Clientes y Reportes
+  app.get('/api/admin/clientes', requireAuth, (req, res) => {
+    const clientes = db.queryAll(`
+      SELECT
+        cliente_nombre,
+        cliente_whatsapp,
+        COUNT(c.id) AS total_citas,
+        MAX(c.fecha) AS ultima_visita,
+        SUM(CASE WHEN c.estado != 'Cancelada' THEN s.precio ELSE 0 END) AS gasto_total
+      FROM citas c
+      JOIN servicios s ON c.servicio_id = s.id
+      WHERE c.negocio_id = ?
+      GROUP BY cliente_whatsapp, cliente_nombre
+      ORDER BY ultima_visita DESC
+    `, [req.negocioId]);
+    res.json(clientes);
+  });
+
+  app.get('/api/admin/reportes', requireAuth, (req, res) => {
+    const resumenPorServicio = db.queryAll(`
+      SELECT
+        s.nombre AS servicio,
+        COUNT(c.id) AS cantidad_citas,
+        SUM(CASE WHEN c.estado != 'Cancelada' THEN s.precio ELSE 0 END) AS ingresos
+      FROM servicios s
+      LEFT JOIN citas c ON c.servicio_id = s.id
+      WHERE s.negocio_id = ?
+      GROUP BY s.id, s.nombre
+      ORDER BY ingresos DESC
+    `, [req.negocioId]);
+
+    const totales = db.queryOne(`
+      SELECT
+        COUNT(c.id) AS total_citas,
+        SUM(CASE WHEN c.estado = 'Atendida' THEN 1 ELSE 0 END) AS atendidas,
+        SUM(CASE WHEN c.estado = 'Confirmada' THEN 1 ELSE 0 END) AS confirmadas,
+        SUM(CASE WHEN c.estado = 'Cancelada' THEN 1 ELSE 0 END) AS canceladas,
+        SUM(CASE WHEN c.estado != 'Cancelada' THEN s.precio ELSE 0 END) AS ingreso_total
+      FROM citas c
+      JOIN servicios s ON c.servicio_id = s.id
+      WHERE c.negocio_id = ?
+    `, [req.negocioId]);
+
+    res.json({ totales, resumenPorServicio });
+  });
+
+  app.listen(PORT, () => {
+    console.log('==================================================================');
+    console.log(`  DATEY — Plataforma de Reservación Digital en http://localhost:${PORT}`);
+    console.log(`  -> Portal Público para Clientes:        http://localhost:${PORT}`);
+    console.log(`  -> Acceso Privado Administradores:      http://localhost:${PORT}/acceso-admin`);
+    console.log('==================================================================');
+  });
+}
+
+// 1. Arriba, junto a tus otros require:
+const { runMlMigration } = require('./database/ml_migration');
+const inteligenciaRouter = require('./routes/inteligencia');
+
+// 2. Justo después de await initDatabase():
+runMlMigration();
+
+// 3. Junto a tus rutas app.use(...):
+app.use(inteligenciaRouter);
+
+startServer();

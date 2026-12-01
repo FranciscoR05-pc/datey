@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datey — Reservación de Citas en Línea</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', sans-serif; }
+  </style>
+  <style id="datey-auth-nav-styles">
+    .datey-nav-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .datey-wa-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 9999px;
+      background: rgba(16, 185, 129, 0.1);
+      border: 1px solid rgba(16, 185, 129, 0.25);
+      color: #a7f3d0;
+      font-size: 12.5px;
+      font-weight: 500;
+      letter-spacing: 0.01em;
+    }
+    .datey-wa-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #10b981;
+      box-shadow: 0 0 8px #10b981;
+      flex-shrink: 0;
+    }
+    .datey-login-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 16px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #4f46e5 0%, #4338ca 100%);
+      border: 1px solid rgba(129, 140, 248, 0.45);
+      color: #ffffff !important;
+      font-size: 13.5px;
+      font-weight: 600;
+      text-decoration: none !important;
+      box-shadow: 0 4px 14px rgba(79, 70, 229, 0.35);
+      transition: transform 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .datey-login-btn:hover {
+      background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%);
+      box-shadow: 0 6px 20px rgba(99, 102, 241, 0.5);
+      transform: translateY(-1px);
+    }
+    .datey-login-btn:active {
+      transform: translateY(0);
+    }
+    @media (max-width: 640px) {
+      .datey-wa-badge {
+        display: none;
+      }
+      .datey-login-btn {
+        padding: 7px 13px;
+        font-size: 13px;
+      }
+    }
+  </style>
+  <link rel="icon" type="image/png" href="/img/logo-datey.png?v=2" />
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen flex flex-col">
+
+  <!-- ===================================================================== -->
+  <!-- VISTA 1 (POR DEFECTO): DIRECTORIO PÚBLICO DE BARBERÍAS                -->
+  <!-- ===================================================================== -->
+  <div id="directory-view" class="hidden flex-1 flex flex-col bg-slate-100">
+    <div class="bg-slate-950 text-slate-300 text-xs px-4 py-3 border-b border-slate-800">
+      <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
+        <a href="/" title="Ir a la pantalla principal" class="inline-flex items-center gap-2.5 group text-white no-underline">
+          <span class="w-8 h-8 rounded-xl p-1 bg-white flex items-center justify-center shadow-sm ring-1 ring-white/20 group-hover:scale-105 transition-transform shrink-0">
+            <img src="/img/logo-datey.png" alt="Logo Datey" class="w-full h-full object-contain" />
+          </span>
+          <span class="font-extrabold text-base tracking-tight text-white">DATEY<span style="color:#81bf3a;">!</span></span>
+          <span class="text-[11px] text-slate-400">· Reservaciones en Línea</span>
+        </a>
+        <div class="datey-nav-actions">
+          <span class="datey-wa-badge">
+            <span class="datey-wa-dot"></span>
+            Confirmación instantánea por WhatsApp
+          </span>
+          <a href="/acceso-admin" class="datey-login-btn" title="Ir al inicio de sesión administrativo">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+            </svg>
+            <span>Iniciar sesión</span>
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <section class="bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white py-12 px-4">
+      <div class="max-w-6xl mx-auto text-center space-y-3">
+        <h1 class="text-3xl md:text-4xl font-extrabold tracking-tight">
+          Elige tu barbería y reserva <span class="text-emerald-400">sin hacer fila.</span>
+        </h1>
+        <p class="text-sm text-indigo-200 max-w-2xl mx-auto">
+          Consulta disponibilidad en tiempo real, selecciona tu servicio favorito y recibe tu comprobante directo en WhatsApp.
+        </p>
+      </div>
+    </section>
+
+    <section class="max-w-6xl mx-auto w-full px-4 py-10 flex-1 space-y-6">
+      <div id="shops-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"></div>
+    </section>
+
+    <footer class="bg-white border-t border-slate-200 py-4 px-4 text-xs text-slate-500 text-center">
+      © 2026 Datey · Sistema Digital de Gestión y Reservación de Citas
+    </footer>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- VISTA 2: PÁGINA DE RESERVACIÓN DE UNA BARBERÍA (?negocio=slug)        -->
+  <!-- ===================================================================== -->
+  <div id="booking-view" class="hidden flex-1 flex flex-col bg-slate-100">
+    <div class="bg-slate-950 text-slate-300 text-xs px-4 py-2.5 border-b border-slate-800">
+      <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
+        <a href="/" class="px-3 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold transition">
+          ← Ver todas las barberías
+        </a>
+        <a href="/" title="Ir a la pantalla principal" class="inline-flex items-center gap-2.5 group text-white no-underline">
+          <span class="w-6 h-6 rounded-lg p-0.5 bg-white flex items-center justify-center shadow-sm ring-1 ring-white/20 group-hover:scale-105 transition-transform shrink-0">
+            <img src="/img/logo-datey.png" alt="Logo Datey" class="w-full h-full object-contain" />
+          </span>
+          <span class="font-extrabold text-sm tracking-tight text-white">DATEY<span style="color:#81bf3a;">!</span></span>
+        </a>
+      </div>
+    </div>
+
+    <!-- Banner de Aviso Destacado del Local -->
+    <div id="biz-announcement" class="hidden bg-amber-400 text-slate-950 text-xs font-extrabold text-center py-2 px-4">
+    </div>
+
+    <!-- Cabecera del Negocio -->
+    <header id="biz-header" class="bg-gradient-to-r from-indigo-950 via-indigo-900 to-slate-900 text-white py-8 px-4 shadow-lg">
+      <div class="max-w-6xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div class="flex items-center gap-4">
+          <div id="biz-initials" class="w-16 h-16 rounded-2xl bg-white/10 border border-white/20 flex items-center justify-center text-2xl font-extrabold text-emerald-300 shrink-0">
+            BC
+          </div>
+          <div>
+            <div class="flex flex-wrap items-center gap-2 mb-1">
+              <span id="biz-giro-badge" class="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-white/15 text-white">
+                Barbería
+              </span>
+              <span id="biz-ig-badge" class="hidden inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/20 text-emerald-200">
+              </span>
+            </div>
+            <h1 id="biz-name" class="text-2xl md:text-3xl font-extrabold tracking-tight">Cargando...</h1>
+            <p id="biz-meta" class="text-sm text-white/80 mt-0.5"></p>
+          </div>
+        </div>
+        <div class="text-left md:text-right max-w-xs">
+          <p id="biz-desc" class="text-xs text-white/80 leading-relaxed"></p>
+        </div>
+      </div>
+    </header>
+
+    <!-- Galería de Fotos del Local -->
+    <section id="biz-gallery-section" class="hidden max-w-6xl mx-auto w-full px-4 pt-6">
+      <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-2.5">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xs font-extrabold uppercase tracking-wider text-slate-500">Conoce nuestras instalaciones</h2>
+          <span id="biz-gallery-count" class="text-[11px] font-semibold text-slate-400"></span>
+        </div>
+        <div id="biz-gallery-grid" class="grid grid-cols-2 md:grid-cols-4 gap-3"></div>
+      </div>
+    </section>
+
+    <!-- Flujo de 3 Pasos -->
+    <main class="max-w-6xl mx-auto w-full px-4 py-8 flex-1">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
+        <!-- PASO 1: Servicios -->
+        <section class="lg:col-span-5 space-y-4">
+          <div class="flex items-center gap-2.5">
+            <span class="w-7 h-7 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center">1</span>
+            <h2 class="font-bold text-lg text-slate-900">Elige tu servicio</h2>
+          </div>
+          <div id="services-list" class="space-y-3"></div>
+        </section>
+
+        <!-- PASO 2: Fecha y Horario -->
+        <section class="lg:col-span-4 space-y-4">
+          <div class="flex items-center gap-2.5">
+            <span class="w-7 h-7 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center">2</span>
+            <h2 class="font-bold text-lg text-slate-900">Fecha y horario</h2>
+          </div>
+
+          <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-5">
+            <div>
+              <label for="booking-date" class="block text-xs font-bold text-slate-500 uppercase mb-1.5">Selecciona la fecha</label>
+              <input type="date" id="booking-date" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-800" />
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-xs font-bold text-slate-500 uppercase">Horarios disponibles</span>
+                <span class="text-[11px] text-slate-400">Sin empalmes</span>
+              </div>
+              <div id="slots-grid" class="grid grid-cols-3 gap-2"></div>
+              <div class="mt-3 flex flex-wrap items-center gap-3 text-[11px] text-slate-500 pt-2 border-t border-slate-100">
+                <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm border border-slate-300 bg-white inline-block"></span> Libre</span>
+                <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block"></span> Elegido</span>
+                <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-amber-100 border border-amber-300 inline-block"></span> Bloqueado</span>
+                <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-slate-200 inline-block"></span> Ocupado</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- PASO 3: Datos del Cliente -->
+        <section class="lg:col-span-3 space-y-4">
+          <div class="flex items-center gap-2.5">
+            <span class="w-7 h-7 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center">3</span>
+            <h2 class="font-bold text-lg text-slate-900">Tus datos</h2>
+          </div>
+
+          <form id="booking-form" class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Nombre completo *</label>
+              <input type="text" id="client-name" required placeholder="Ej. Carlos Mendoza" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300" />
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">WhatsApp (10 dígitos) *</label>
+              <input type="tel" id="client-phone" required placeholder="Ej. 2293124589" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300" />
+            </div>
+
+            <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
+              <p class="font-bold text-slate-900">Resumen de tu cita:</p>
+              <p id="summary-service" class="text-slate-700">Selecciona un servicio</p>
+              <p id="summary-datetime" class="text-slate-700 font-medium">Selecciona fecha y hora</p>
+              <p id="summary-price" class="font-extrabold text-emerald-700 pt-1 text-sm">$0.00 MXN</p>
+            </div>
+
+            <p id="form-error" class="hidden text-xs text-rose-600 font-semibold"></p>
+
+            <button type="submit" id="btn-submit-booking" class="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-md transition">
+              Confirmar Cita Ahora
+            </button>
+          </form>
+        </section>
+      </div>
+    </main>
+
+    <footer class="bg-white border-t border-slate-200 py-4 px-4 text-xs text-slate-500">
+      <div class="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
+        <span id="footer-biz">© 2026 Datey</span>
+        <span>Reservaciones impulsadas por <strong class="text-indigo-900">Datey</strong></span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Modal de Comprobante Instantáneo -->
+  <div id="receipt-modal" class="hidden fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full overflow-hidden shadow-2xl border border-slate-200">
+      <div class="bg-slate-900 text-white p-6 text-center">
+        <div class="w-12 h-12 rounded-full bg-emerald-500 text-white font-extrabold text-xl flex items-center justify-center mx-auto mb-2 shadow">
+          ✓
+        </div>
+        <p class="text-[11px] uppercase tracking-wider text-emerald-300 font-bold">Reservación Confirmada</p>
+        <h3 id="modal-biz-name" class="font-extrabold text-lg mt-0.5">Negocio</h3>
+        <p id="modal-folio" class="text-xs text-slate-300 mt-1">Folio #DTY-0000</p>
+      </div>
+
+      <div class="p-6 space-y-4 text-xs">
+        <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px] font-semibold">
+          Nuestro asistente virtual ha enviado tu confirmación automática al WhatsApp registrado.
+        </div>
+
+        <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-2">
+          <div class="flex justify-between">
+            <span class="text-slate-500">Cliente:</span>
+            <span id="modal-client" class="font-bold text-slate-900"></span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-slate-500">Servicio:</span>
+            <span id="modal-service" class="font-bold text-slate-900"></span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-slate-500">Fecha:</span>
+            <span id="modal-date" class="font-bold text-slate-900"></span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-slate-500">Horario:</span>
+            <span id="modal-time" class="font-bold text-indigo-900"></span>
+          </div>
+          <div class="flex justify-between border-t border-slate-200 pt-2">
+            <span class="text-slate-500">Total a pagar en local:</span>
+            <span id="modal-price" class="font-extrabold text-emerald-700 text-sm"></span>
+          </div>
+        </div>
+
+        <a id="modal-whatsapp-link" href="#" target="_blank" class="block w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-center shadow transition">
+          Abrir Comprobante en WhatsApp
+        </a>
+
+        <button onclick="closeReceiptModal()" class="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold transition">
+          Agendar otra cita
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const THEME_CLASSES = {
+      indigo: 'bg-gradient-to-r from-indigo-950 via-indigo-900 to-slate-900',
+      emerald: 'bg-gradient-to-r from-emerald-950 via-emerald-900 to-slate-900',
+      slate: 'bg-gradient-to-r from-slate-950 via-zinc-900 to-neutral-900',
+      amber: 'bg-gradient-to-r from-amber-950 via-amber-900 to-stone-900',
+      rose: 'bg-gradient-to-r from-rose-950 via-rose-900 to-slate-900'
+    };
+
+    const THEME_BADGES = {
+      indigo: 'bg-indigo-600',
+      emerald: 'bg-emerald-600',
+      slate: 'bg-slate-800',
+      amber: 'bg-amber-600',
+      rose: 'bg-rose-600'
+    };
+
+    let currentSlug = null;
+    let negocioData = null;
+    let serviciosList = [];
+    let selectedService = null;
+    let selectedSlot = null;
+
+    function getTodayLocalISO() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    async function init() {
+      const params = new URLSearchParams(window.location.search);
+      currentSlug = params.get('negocio');
+
+      if (currentSlug) {
+        await renderShopBooking(currentSlug);
+      } else {
+        await openDirectoryView();
+      }
+    }
+
+    async function openDirectoryView() {
+      document.getElementById('booking-view').classList.add('hidden');
+      document.getElementById('directory-view').classList.remove('hidden');
+
+      const res = await fetch('/api/public/negocios');
+      const shops = await res.json();
+
+      const grid = document.getElementById('shops-grid');
+      grid.innerHTML = shops.map(shop => {
+        const badgeBg = THEME_BADGES[shop.color_tema] || 'bg-indigo-600';
+        const initials = shop.nombre.split(' ').slice(0, 2).map(w => w[0]).join('').toUpperCase();
+        let fotos = [];
+        try { fotos = JSON.parse(shop.fotos_json || '[]'); } catch (e) { fotos = []; }
+        const coverHtml = fotos.length > 0
+          ? `<div class="h-40 w-full overflow-hidden bg-slate-200"><img src="${fotos[0]}" alt="${shop.nombre}" class="w-full h-full object-cover" /></div>`
+          : '';
+        return `
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm hover:shadow-xl transition overflow-hidden flex flex-col justify-between">
+            <div>
+              ${coverHtml}
+              <div class="p-6 space-y-4">
+                <div class="flex items-start justify-between gap-3">
+                  <div class="w-12 h-12 rounded-2xl ${badgeBg} text-white font-extrabold flex items-center justify-center text-lg shrink-0">
+                    ${initials || 'DT'}
+                  </div>
+                  <span class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-[11px] font-bold">
+                    ${shop.giro || 'Barbería'}
+                  </span>
+                </div>
+                <div>
+                  <h3 class="font-extrabold text-lg text-slate-900">${shop.nombre}</h3>
+                  <p class="text-xs text-slate-500 mt-1 line-clamp-2">${shop.descripcion || 'Agenda tu cita en línea en segundos.'}</p>
+                </div>
+                <div class="text-xs text-slate-600 space-y-1 pt-2 border-t border-slate-100">
+                  <p><strong>Dirección:</strong> ${shop.direccion || 'Veracruz'}</p>
+                  <p><strong>Servicios activos:</strong> ${shop.total_servicios} disponibles</p>
+                </div>
+              </div>
+            </div>
+            <div class="px-6 pb-6">
+              <a href="/?negocio=${encodeURIComponent(shop.slug)}"
+                 class="block w-full py-3 rounded-xl bg-slate-900 hover:bg-indigo-900 text-white text-center text-xs font-bold transition">
+                Ver Horarios y Reservar Cita →
+              </a>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function renderShopBooking(slug) {
+      const res = await fetch(`/api/public/negocio/${encodeURIComponent(slug)}`);
+      if (!res.ok) {
+        await openDirectoryView();
+        return;
+      }
+
+      const data = await res.json();
+      negocioData = data.negocio;
+      serviciosList = data.servicios;
+
+      document.getElementById('booking-view').classList.remove('hidden');
+
+      if (negocioData.aviso_destacado && negocioData.aviso_destacado.trim()) {
+        const banner = document.getElementById('biz-announcement');
+        banner.textContent = negocioData.aviso_destacado;
+        banner.classList.remove('hidden');
+      }
+
+      const headerEl = document.getElementById('biz-header');
+      headerEl.className = `${THEME_CLASSES[negocioData.color_tema] || THEME_CLASSES.indigo} text-white py-8 px-4 shadow-lg`;
+
+      document.getElementById('biz-name').textContent = negocioData.nombre;
+      document.getElementById('biz-giro-badge').textContent = negocioData.giro || 'Barbería';
+      if (negocioData.instagram) {
+        const ig = document.getElementById('biz-ig-badge');
+        ig.textContent = `IG: ${negocioData.instagram}`;
+        ig.classList.remove('hidden');
+      }
+      document.getElementById('biz-meta').textContent = `${negocioData.direccion || ''} · Tel: ${negocioData.telefono}`;
+      document.getElementById('biz-desc').textContent = negocioData.descripcion || '';
+      document.getElementById('footer-biz').textContent = `© 2026 ${negocioData.nombre}`;
+
+      const initials = negocioData.nombre.split(' ').slice(0, 2).map(w => w[0]).join('').toUpperCase();
+      document.getElementById('biz-initials').textContent = initials || 'DT';
+
+      let fotosLocal = [];
+      try { fotosLocal = JSON.parse(negocioData.fotos_json || '[]'); } catch (e) { fotosLocal = []; }
+      const gallerySec = document.getElementById('biz-gallery-section');
+      if (fotosLocal.length > 0) {
+        document.getElementById('biz-gallery-count').textContent = `${fotosLocal.length} fotos`;
+        document.getElementById('biz-gallery-grid').innerHTML = fotosLocal.map(url => `
+          <a href="${url}" target="_blank" class="block rounded-xl overflow-hidden border border-slate-200 aspect-video bg-slate-100 group">
+            <img src="${url}" alt="Instalaciones ${negocioData.nombre}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+          </a>
+        `).join('');
+        gallerySec.classList.remove('hidden');
+      } else {
+        gallerySec.classList.add('hidden');
+      }
+
+      const dateInput = document.getElementById('booking-date');
+      const today = getTodayLocalISO();
+      dateInput.value = today;
+      dateInput.min = today;
+
+      if (serviciosList.length > 0) selectedService = serviciosList[0];
+      renderServices();
+      updateSummary();
+      await loadAvailability();
+
+      dateInput.addEventListener('change', async () => {
+        selectedSlot = null;
+        updateSummary();
+        await loadAvailability();
+      });
+    }
+
+    function renderServices() {
+      const container = document.getElementById('services-list');
+      if (serviciosList.length === 0) {
+        container.innerHTML = '<p class="text-sm text-slate-500">Este local aún no tiene servicios publicados.</p>';
+        return;
+      }
+
+      container.innerHTML = serviciosList.map(srv => {
+        const isSelected = selectedService && selectedService.id === srv.id;
+        return `
+          <div onclick="selectService(${srv.id})"
+               class="cursor-pointer p-4 rounded-2xl bg-white transition relative ${isSelected ? 'border-2 border-indigo-600 shadow-md' : 'border border-slate-200 hover:border-slate-300'}">
+            ${isSelected ? '<span class="absolute top-3 right-3 text-[11px] font-bold px-2 py-0.5 rounded bg-indigo-100 text-indigo-800">Seleccionado</span>' : ''}
+            <h3 class="font-bold text-slate-900 pr-20">${srv.nombre}</h3>
+            <p class="text-xs text-slate-500 mt-1">${srv.descripcion || 'Servicio profesional garantizado'}</p>
+            <div class="mt-3 flex items-center gap-3 text-xs font-semibold">
+              <span class="text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg">$${Number(srv.precio).toFixed(2)} MXN</span>
+              <span class="text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg">Duración: ${srv.duracion_min} min</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function selectService(id) {
+      selectedService = serviciosList.find(s => s.id === id);
+      selectedSlot = null;
+      renderServices();
+      updateSummary();
+      await loadAvailability();
+    }
+
+    async function loadAvailability() {
+      const fecha = document.getElementById('booking-date').value;
+      const grid = document.getElementById('slots-grid');
+      if (!fecha || !selectedService || !currentSlug) return;
+
+      grid.innerHTML = '<p class="col-span-3 text-xs text-slate-400 py-4 text-center">Calculando horarios...</p>';
+
+      const res = await fetch(`/api/public/disponibilidad?slug=${encodeURIComponent(currentSlug)}&fecha=${fecha}&servicio_id=${selectedService.id}`);
+      const data = await res.json();
+
+      if (data.cerrado || data.slots.length === 0) {
+        grid.innerHTML = `<div class="col-span-3 p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs text-center font-medium">${data.mensaje || 'Sin horarios disponibles.'}</div>`;
+        return;
+      }
+
+      grid.innerHTML = data.slots.map(slot => {
+        if (slot.estado === 'ocupado') {
+          return `<span title="Ocupado" class="py-2 text-center rounded-xl bg-slate-100 text-slate-400 line-through text-xs font-medium select-none">${slot.hora}</span>`;
+        }
+        if (slot.estado === 'bloqueado') {
+          return `<span title="${slot.detalle}" class="py-2 text-center rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-[11px] font-semibold select-none">Bloqueado</span>`;
+        }
+        const isChosen = selectedSlot === slot.hora;
+        return `
+          <button type="button" onclick="selectSlot('${slot.hora}')"
+                  class="py-2 text-center rounded-xl text-xs font-bold transition ${isChosen ? 'bg-emerald-500 text-white shadow' : 'border border-slate-200 text-slate-700 hover:border-indigo-500'}">
+            ${slot.hora}
+          </button>
+        `;
+      }).join('');
+    }
+
+    function selectSlot(hora) {
+      selectedSlot = hora;
+      loadAvailability();
+      updateSummary();
+    }
+
+    function updateSummary() {
+      const fecha = document.getElementById('booking-date').value;
+      document.getElementById('summary-service').textContent = selectedService ? selectedService.nombre : 'Selecciona un servicio';
+      document.getElementById('summary-datetime').textContent = selectedSlot ? `${fecha} · ${selectedSlot} hrs` : `${fecha} · Elige una hora libre`;
+      document.getElementById('summary-price').textContent = selectedService ? `$${Number(selectedService.precio).toFixed(2)} MXN` : '$0.00 MXN';
+    }
+
+    document.getElementById('booking-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById('form-error');
+      errEl.classList.add('hidden');
+
+      if (!selectedService || !selectedSlot) {
+        errEl.textContent = 'Por favor selecciona un servicio y un horario libre antes de confirmar.';
+        errEl.classList.remove('hidden');
+        return;
+      }
+
+      const btn = document.getElementById('btn-submit-booking');
+      btn.disabled = true;
+      btn.textContent = 'Confirmando cita...';
+
+      try {
+        const res = await fetch('/api/public/citas', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            slug: currentSlug,
+            servicio_id: selectedService.id,
+            cliente_nombre: document.getElementById('client-name').value,
+            cliente_whatsapp: document.getElementById('client-phone').value,
+            fecha: document.getElementById('booking-date').value,
+            hora_inicio: selectedSlot
+          })
+        });
+        const result = await res.json();
+
+        if (!res.ok) {
+          errEl.textContent = result.error || 'No se pudo registrar la cita.';
+          errEl.classList.remove('hidden');
+          await loadAvailability();
+          return;
+        }
+
+        document.getElementById('modal-biz-name').textContent = negocioData.nombre;
+        document.getElementById('modal-folio').textContent = `Folio #${result.folio}`;
+        document.getElementById('modal-client').textContent = result.cliente_nombre;
+        document.getElementById('modal-service').textContent = result.servicio_nombre;
+        document.getElementById('modal-date').textContent = result.fecha;
+        document.getElementById('modal-time').textContent = `${result.hora_inicio} - ${result.hora_fin}`;
+        document.getElementById('modal-price').textContent = `$${Number(result.servicio_precio).toFixed(2)} MXN`;
+
+        const cleanPhone = result.cliente_whatsapp.replace(/\D/g, '');
+        const waPhone = cleanPhone.length === 10 ? `52${cleanPhone}` : cleanPhone;
+        const msg = encodeURIComponent(
+          `¡Hola ${result.cliente_nombre}! Tu cita en *${negocioData.nombre}* quedó confirmada.\n` +
+          `• Folio: ${result.folio}\n` +
+          `• Servicio: ${result.servicio_nombre}\n` +
+          `• Fecha: ${result.fecha} a las ${result.hora_inicio} hrs\n` +
+          `• Total: $${Number(result.servicio_precio).toFixed(2)} MXN`
+        );
+        document.getElementById('modal-whatsapp-link').href = `https://wa.me/${waPhone}?text=${msg}`;
+
+        document.getElementById('receipt-modal').classList.remove('hidden');
+        document.getElementById('booking-form').reset();
+        selectedSlot = null;
+        updateSummary();
+        await loadAvailability();
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Confirmar Cita Ahora';
+      }
+    });
+
+    function closeReceiptModal() {
+      document.getElementById('receipt-modal').classList.add('hidden');
+    }
+
+    init();
+  </script>
+</body>
+</html>

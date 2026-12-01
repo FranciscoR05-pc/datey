@@ -1,0 +1,537 @@
+const express = require('express');
+const router = express.Router();
+const { esperarAdaptadorDb } = require('../database/ml_migration');
+const { obtenerDatasetSucursal, obtenerPanelInteligencia, generarCsvColab } = require('../services/analytics_ml');
+
+function obtenerNegocioIdDeSesion(req) {
+  if (!req.session) return null;
+  return (
+    req.session.negocioId ||
+    req.session.negocio_id ||
+    (req.session.user && (req.session.user.negocio_id || req.session.user.negocioId)) ||
+    (req.session.admin && (req.session.admin.negocio_id || req.session.admin.negocioId)) ||
+    null
+  );
+}
+
+async function resolverNegocio(req) {
+  const adapter = await esperarAdaptadorDb();
+  const sesionNegId = obtenerNegocioIdDeSesion(req);
+  if (sesionNegId) {
+    const porSesion = adapter.queryOne("SELECT * FROM negocios WHERE id = ?", [sesionNegId]);
+    if (porSesion) return porSesion;
+  }
+  const slug = req.query.slug || 'barberia-el-clasico';
+  return adapter.queryOne("SELECT * FROM negocios WHERE slug = ?", [slug]) || adapter.queryOne("SELECT * FROM negocios LIMIT 1");
+}
+
+// ============================================================================
+// CONECTOR NATIVO DE NAVEGACIÓN (PORTAL PRINCIPAL <-> LOGIN/REGISTRO <-> ADMIN <-> ML)
+// Integra los botones directamente en la barra superior existente de Datey
+// ============================================================================
+function inyectarNavegacionHtml(req, html) {
+  if (!html || typeof html !== 'string' || !/<\/body>/i.test(html)) return html;
+  const ruta = (req.path || '/').toLowerCase();
+
+  if (ruta.startsWith('/admin/inteligencia') || ruta.startsWith('/api/')) return html;
+
+  const tieneSesionAdmin = Boolean(obtenerNegocioIdDeSesion(req));
+  let scriptInyeccion = '';
+
+  if (ruta.includes('acceso-admin') || ruta.includes('login') || ruta.includes('registro')) {
+    // 1. Vista de Iniciar Sesión / Registro de Propietarios
+    scriptInyeccion = `
+    <script>
+      (function() {
+        function montarVolver() {
+          if (document.getElementById('datey-volver-inicio')) return;
+          var btn = document.createElement('a');
+          btn.id = 'datey-volver-inicio';
+          btn.href = '/';
+          btn.innerHTML = '<span>←</span><span>Volver a la página principal</span>';
+          btn.style.cssText = 'position:fixed;top:16px;left:16px;z-index:9999;display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:999px;background:rgba(15,23,42,0.92);color:#f8fafc;border:1px solid rgba(148,163,184,0.28);font-family:system-ui,-apple-system,sans-serif;font-size:13px;font-weight:600;text-decoration:none;box-shadow:0 8px 20px rgba(0,0,0,0.28);backdrop-filter:blur(8px);';
+          document.body.appendChild(btn);
+
+          var params = new URLSearchParams(window.location.search);
+          if (params.get('modo') === 'registro') {
+            var candidatos = Array.from(document.querySelectorAll('button, a, [role="tab"], label, span'));
+            var btnReg = candidatos.find(function(el) {
+              var t = (el.textContent || '').trim().toLowerCase();
+              return t.length < 40 && (t.includes('registr') || t.includes('crear cuenta') || t.includes('nuevo negocio') || t.includes('alta'));
+            });
+            if (btnReg) {
+              btnReg.click();
+            } else {
+              var formReg = document.querySelector('form[action*="registr"], #form-registro, #registro');
+              if (formReg) formReg.scrollIntoView({ behavior: 'smooth' });
+            }
+          }
+        }
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', montarVolver);
+        else montarVolver();
+      })();
+    </script>`;
+  } else if (ruta.startsWith('/admin') || ruta.includes('panel') || ruta.includes('dashboard')) {
+    // 2. Panel Privado del Administrador: botón directo en su barra superior
+    scriptInyeccion = `
+    <script>
+      (function() {
+        function montarAccesoMlAdmin() {
+          if (document.getElementById('datey-admin-ml-btn')) return;
+
+          var linkMl = document.createElement('a');
+          linkMl.id = 'datey-admin-ml-btn';
+          linkMl.href = '/admin/inteligencia';
+          linkMl.innerHTML = '<span>📊</span><span>Panel de Datos &amp; ML</span>';
+          linkMl.style.cssText = 'display:inline-flex;align-items:center;gap:6px;padding:8px 15px;border-radius:10px;background:linear-gradient(135deg,#4f46e5,#7c3aed);color:#ffffff;font-family:system-ui,-apple-system,sans-serif;font-size:13px;font-weight:700;text-decoration:none;box-shadow:0 4px 14px rgba(79,70,229,0.35);';
+
+          var linkPortal = document.createElement('a');
+          linkPortal.href = '/';
+          linkPortal.target = '_blank';
+          linkPortal.rel = 'noopener';
+          linkPortal.innerHTML = '<span>🌐</span><span>Portal Público</span>';
+          linkPortal.style.cssText = 'display:inline-flex;align-items:center;gap:5px;padding:8px 12px;border-radius:10px;background:rgba(15,23,42,0.85);color:#e2e8f0;border:1px solid rgba(148,163,184,0.3);font-family:system-ui,-apple-system,sans-serif;font-size:12px;font-weight:600;text-decoration:none;';
+
+          var header = document.querySelector('header, nav');
+          var logoutEl = Array.from(document.querySelectorAll('a, button')).find(function(el) {
+            var t = (el.textContent || '').toLowerCase();
+            return t.includes('cerrar') || t.includes('salir') || t.includes('logout');
+          });
+
+          if (logoutEl && logoutEl.parentElement) {
+            logoutEl.parentElement.insertBefore(linkPortal, logoutEl);
+            logoutEl.parentElement.insertBefore(linkMl, linkPortal);
+          } else if (header) {
+            var wrap = document.createElement('div');
+            wrap.style.cssText = 'display:inline-flex;align-items:center;gap:8px;margin-left:auto;';
+            wrap.appendChild(linkMl);
+            wrap.appendChild(linkPortal);
+            (header.firstElementChild || header).appendChild(wrap);
+          } else {
+            var flotante = document.createElement('div');
+            flotante.style.cssText = 'position:fixed;bottom:18px;right:18px;z-index:9999;display:flex;gap:8px;';
+            flotante.appendChild(linkMl);
+            flotante.appendChild(linkPortal);
+            document.body.appendChild(flotante);
+          }
+        }
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', montarAccesoMlAdmin);
+        else montarAccesoMlAdmin();
+      })();
+    </script>`;
+  } else {
+    // 3. Página Principal (/): Integra "Iniciar sesión" y "Registrarse" directamente
+    // dentro de la barra superior existente de Datey (junto a "Confirmación instantánea por WhatsApp")
+    const botonesHtml = tieneSesionAdmin
+      ? `<a href="/admin/inteligencia" style="display:inline-flex;align-items:center;gap:5px;padding:6px 13px;border-radius:999px;background:#4f46e5;color:#ffffff;font-size:12px;font-weight:700;text-decoration:none;">📊 Datos &amp; ML</a>
+         <a href="/acceso-admin" style="display:inline-flex;align-items:center;gap:5px;padding:6px 13px;border-radius:999px;background:rgba(255,255,255,0.12);color:#f8fafc;border:1px solid rgba(255,255,255,0.2);font-size:12px;font-weight:600;text-decoration:none;">Mi Panel</a>`
+      : `<a href="/acceso-admin" style="display:inline-flex;align-items:center;gap:5px;padding:6px 14px;border-radius:999px;background:rgba(255,255,255,0.08);color:#f8fafc;border:1px solid rgba(255,255,255,0.22);font-size:12px;font-weight:600;text-decoration:none;">Iniciar sesión</a>
+         <a href="/acceso-admin?modo=registro" style="display:inline-flex;align-items:center;gap:5px;padding:6px 14px;border-radius:999px;background:#10b981;color:#052e16;font-size:12px;font-weight:700;text-decoration:none;box-shadow:0 2px 10px rgba(16,185,129,0.35);">Registrarse</a>`;
+
+    scriptInyeccion = `
+    <script>
+      (function() {
+        function montarAuthEnNavbar() {
+          if (document.getElementById('datey-navbar-auth')) return;
+
+          var authBox = document.createElement('div');
+          authBox.id = 'datey-navbar-auth';
+          authBox.style.cssText = 'display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;font-family:system-ui,-apple-system,sans-serif;';
+          authBox.innerHTML = ${JSON.stringify(botonesHtml)};
+
+          var elementos = Array.from(document.querySelectorAll('header span, header div, header p, nav span, nav div, nav p, div, span'));
+          var badgeWa = elementos.find(function(el) {
+            return el.children.length === 0 && (el.textContent || '').includes('Confirmación instantánea por WhatsApp');
+          });
+
+          if (badgeWa && badgeWa.parentElement) {
+            var contenedorDer = document.createElement('div');
+            contenedorDer.style.cssText = 'display:inline-flex;align-items:center;gap:14px;flex-wrap:wrap;';
+            badgeWa.parentElement.insertBefore(contenedorDer, badgeWa);
+            contenedorDer.appendChild(badgeWa);
+            contenedorDer.appendChild(authBox);
+          } else {
+            var header = document.querySelector('header, nav');
+            if (header) {
+              var inner = header.firstElementChild || header;
+              inner.style.display = 'flex';
+              inner.style.alignItems = 'center';
+              inner.style.justifyContent = 'space-between';
+              inner.appendChild(authBox);
+            } else {
+              authBox.style.cssText += 'position:fixed;top:12px;right:16px;z-index:9999;background:rgba(15,23,42,0.92);padding:6px 10px;border-radius:999px;';
+              document.body.appendChild(authBox);
+            }
+          }
+
+          var footer = document.querySelector('footer');
+          if (footer && !document.getElementById('datey-footer-auth')) {
+            var fLinks = document.createElement('div');
+            fLinks.id = 'datey-footer-auth';
+            fLinks.style.cssText = 'margin-top:8px;font-size:12px;color:#64748b;';
+            fLinks.innerHTML = '¿Eres dueño de una barbería? <a href="/acceso-admin" style="color:#4f46e5;font-weight:600;text-decoration:underline;">Iniciar sesión</a> · <a href="/acceso-admin?modo=registro" style="color:#059669;font-weight:600;text-decoration:underline;">Registrar mi local</a>';
+            footer.appendChild(fLinks);
+          }
+        }
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', montarAuthEnNavbar);
+        else montarAuthEnNavbar();
+      })();
+    </script>`;
+  }
+
+  return html.replace(/<\/body>/i, `${scriptInyeccion}
+</body>`);
+}
+
+function conectarNavegacionDatey(req, res, next) {
+  if (req.method !== 'GET' || req.path.startsWith('/api/') || req.path.startsWith('/admin/inteligencia')) {
+    return next();
+  }
+  if (/\.(css|js|png|jpg|jpeg|gif|svg|ico|woff2?|ttf|eot|json|csv|map|sqlite)$/i.test(req.path)) {
+    return next();
+  }
+
+  const origWriteHead = res.writeHead;
+  const origWrite = res.write;
+  const origEnd = res.end;
+  const chunks = [];
+  let esHtml = null;
+  let pendingHead = null;
+
+  function verificarHeadersHtml(extraHeaders) {
+    if (esHtml !== null) return esHtml;
+    const ctHeader = String(res.getHeader('Content-Type') || '').toLowerCase();
+    let ctExtra = '';
+    if (extraHeaders && typeof extraHeaders === 'object') {
+      for (const k of Object.keys(extraHeaders)) {
+        if (k.toLowerCase() === 'content-type') {
+          ctExtra = String(extraHeaders[k] || '').toLowerCase();
+        }
+      }
+    }
+    const ct = ctExtra || ctHeader;
+    if (ct.includes('text/html')) {
+      esHtml = true;
+      return true;
+    }
+    if (ct && !ct.includes('text/html')) {
+      esHtml = false;
+      return false;
+    }
+    return false;
+  }
+
+  res.writeHead = function (statusCode, statusMessage, headers) {
+    const hdrs = typeof statusMessage === 'object' ? statusMessage : headers;
+    if (verificarHeadersHtml(hdrs)) {
+      pendingHead = { statusCode, statusMessage, headers };
+      return res;
+    }
+    return origWriteHead.apply(this, arguments);
+  };
+
+  res.write = function (chunk, encoding, cb) {
+    if (esHtml === null && chunk) {
+      const muestra = Buffer.isBuffer(chunk) ? chunk.toString('utf8', 0, 512) : String(chunk).slice(0, 512);
+      if (muestra.toLowerCase().includes('<!doctype html') || muestra.toLowerCase().includes('<html')) {
+        esHtml = true;
+      }
+    }
+    if (esHtml === true || verificarHeadersHtml()) {
+      if (chunk) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, encoding));
+      if (typeof cb === 'function') cb();
+      return true;
+    }
+    return origWrite.apply(this, arguments);
+  };
+
+  res.end = function (chunk, encoding, cb) {
+    if (esHtml === null && chunk) {
+      const muestra = Buffer.isBuffer(chunk) ? chunk.toString('utf8', 0, 512) : String(chunk).slice(0, 512);
+      if (muestra.toLowerCase().includes('<!doctype html') || muestra.toLowerCase().includes('<html')) {
+        esHtml = true;
+      }
+    }
+    if ((esHtml === true || verificarHeadersHtml()) && !res.locals._dateyNavInyectada) {
+      res.locals._dateyNavInyectada = true;
+      if (chunk) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, encoding));
+      const htmlOriginal = Buffer.concat(chunks).toString('utf8');
+      const htmlConectado = inyectarNavegacionHtml(req, htmlOriginal);
+      const byteLen = Buffer.byteLength(htmlConectado, 'utf8');
+
+      if (!res.headersSent) {
+        res.removeHeader('Content-Length');
+        res.setHeader('Content-Length', byteLen);
+        if (pendingHead) {
+          const { statusCode, statusMessage, headers } = pendingHead;
+          if (headers && typeof headers === 'object') {
+            delete headers['Content-Length'];
+            delete headers['content-length'];
+            headers['Content-Length'] = byteLen;
+            origWriteHead.call(this, statusCode, statusMessage, headers);
+          } else if (statusMessage && typeof statusMessage === 'object') {
+            delete statusMessage['Content-Length'];
+            delete statusMessage['content-length'];
+            statusMessage['Content-Length'] = byteLen;
+            origWriteHead.call(this, statusCode, statusMessage);
+          } else {
+            origWriteHead.call(this, statusCode);
+          }
+        }
+      }
+      return origEnd.call(this, htmlConectado, 'utf8', cb);
+    }
+
+    if (pendingHead && !res.headersSent) {
+      const { statusCode, statusMessage, headers } = pendingHead;
+      if (headers) origWriteHead.call(this, statusCode, statusMessage, headers);
+      else if (statusMessage) origWriteHead.call(this, statusCode, statusMessage);
+      else origWriteHead.call(this, statusCode);
+    }
+    return origEnd.apply(this, arguments);
+  };
+
+  next();
+}
+
+router.use(conectarNavegacionDatey);
+
+// ============================================================================
+// RUTAS DE CIENCIA DE DATOS Y MACHINE LEARNING (/admin/inteligencia & API)
+// ============================================================================
+router.get('/api/inteligencia/resumen', async (req, res) => {
+  try {
+    const negocio = await resolverNegocio(req);
+    if (!negocio) return res.status(404).json({ error: 'Negocio no encontrado' });
+    const data = await obtenerPanelInteligencia(negocio.id);
+    res.json({ negocio: { id: negocio.id, nombre: negocio.nombre, slug: negocio.slug }, ...data });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.get('/api/inteligencia/dataset.csv', async (req, res) => {
+  try {
+    const negocio = await resolverNegocio(req);
+    if (!negocio) return res.status(404).send('Negocio no encontrado');
+    const dataset = await obtenerDatasetSucursal(negocio.id);
+    const csv = generarCsvColab(dataset);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="dataset_datey_${negocio.slug}.csv"`);
+    res.send(csv);
+  } catch (err) {
+    res.status(500).send(err.message);
+  }
+});
+
+router.get('/admin/inteligencia', async (req, res) => {
+  try {
+    const negocio = await resolverNegocio(req);
+    if (!negocio) return res.status(404).send('Sucursal no encontrada');
+    const panel = await obtenerPanelInteligencia(negocio.id);
+    const payloadJson = JSON.stringify(panel);
+
+    const referer = req.get('Referer') || '';
+    const urlVolverAdmin = referer.includes('/admin') ? referer : '/acceso-admin';
+
+    res.send(`<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datey Intelligence · Ciencia de Datos & ML (${negocio.nombre})</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen">
+  <div class="max-w-7xl mx-auto px-4 py-8">
+    <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-slate-800 pb-6 mb-8">
+      <div>
+        <div class="mb-2"><a href="/" title="Ir a la pantalla principal" class="inline-flex items-center gap-2.5 group text-white no-underline">
+          <span class="w-8 h-8 rounded-xl p-1 bg-white flex items-center justify-center shadow-sm ring-1 ring-white/20 group-hover:scale-105 transition-transform shrink-0">
+            <img src="/img/logo-datey.png" alt="Logo Datey" class="w-full h-full object-contain" />
+          </span>
+          <span class="font-extrabold text-base tracking-tight text-white">DATEY<span style="color:#81bf3a;">!</span></span>
+          <span class="text-[11px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 font-semibold">Data Science & ML</span>
+        </a></div>
+        <span class="text-xs font-semibold uppercase tracking-wider text-indigo-400">Datey Data Science & Machine Learning</span>
+        <h1 class="text-2xl md:text-3xl font-bold mt-1">${negocio.nombre} — Analítica Predictiva</h1>
+        <p class="text-slate-400 text-sm mt-1">Evolución del sistema hacia decisiones basadas en datos históricos y modelos de aprendizaje automático.</p>
+      </div>
+      <div class="flex flex-wrap gap-3">
+        <a href="/api/inteligencia/dataset.csv?slug=${negocio.slug}" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-sm font-semibold">
+          Descargar Dataset CSV (Google Colab)
+        </a>
+        <a href="/" target="_blank" rel="noopener" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm font-medium">
+          Portal Público
+        </a>
+        <a href="${urlVolverAdmin}" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-sm font-semibold">
+          ← Volver al Panel Admin
+        </a>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <p class="text-xs text-slate-400">Total Citas Analizadas</p>
+        <p class="text-2xl font-bold mt-1">${panel.cienciaDatos.resumen.total}</p>
+        <p class="text-xs text-emerald-400 mt-1">${panel.cienciaDatos.resumen.atendidas} atendidas</p>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <p class="text-xs text-slate-400">Tasa de Inasistencia / Cancelación</p>
+        <p class="text-2xl font-bold text-rose-400 mt-1">${panel.cienciaDatos.resumen.tasaPerdida}%</p>
+        <p class="text-xs text-slate-400 mt-1">${panel.cienciaDatos.resumen.noAsistio} no-show · ${panel.cienciaDatos.resumen.canceladas} canceladas</p>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <p class="text-xs text-slate-400">Retención / Recurrencia</p>
+        <p class="text-2xl font-bold text-indigo-400 mt-1">${panel.cienciaDatos.resumen.tasaRecurrencia}%</p>
+        <p class="text-xs text-slate-400 mt-1">${panel.cienciaDatos.resumen.recurrentes} de ${panel.cienciaDatos.resumen.totalClientes} clientes regresan</p>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+        <p class="text-xs text-slate-400">Muestras Entrenamiento ML</p>
+        <p class="text-2xl font-bold text-amber-400 mt-1">${panel.noShowML.muestras_entrenamiento}</p>
+        <p class="text-xs text-slate-400 mt-1">Registros etiquetados (0/1)</p>
+      </div>
+    </div>
+
+    <div class="bg-indigo-950/40 border border-indigo-800/60 rounded-xl p-5 mb-8">
+      <h2 class="text-sm font-bold uppercase tracking-wider text-indigo-300 mb-3">Hallazgos Automáticos (Ciencia de Datos)</h2>
+      <ul class="grid md:grid-cols-2 gap-2 text-sm text-slate-200">
+        ${panel.cienciaDatos.insights.map(ins => `<li class="flex items-start gap-2"><span class="text-indigo-400">•</span><span>${ins}</span></li>`).join('')}
+      </ul>
+    </div>
+
+    <div class="grid md:grid-cols-2 gap-6 mb-8">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+        <h3 class="font-semibold mb-1">Demanda Histórica por Día de Semana</h3>
+        <p class="text-xs text-slate-400 mb-4">Distribución acumulada de reservaciones</p>
+        <canvas id="chartDemanda" height="140"></canvas>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+        <h3 class="font-semibold mb-1">Pronóstico de Demanda (Próximos 7 Días)</h3>
+        <p class="text-xs text-slate-400 mb-4">${panel.demandaML.algoritmo}</p>
+        <canvas id="chartPronostico" height="140"></canvas>
+      </div>
+    </div>
+
+    <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 mb-8">
+      <div class="flex flex-col md:flex-row md:items-center md:justify-between mb-4">
+        <div>
+          <h3 class="font-semibold text-lg">Predictor de Inasistencias (No-Show Predictor)</h3>
+          <p class="text-xs text-slate-400">${panel.noShowML.algoritmo}</p>
+        </div>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm text-left">
+          <thead class="text-xs uppercase text-slate-400 border-b border-slate-800">
+            <tr>
+              <th class="py-2 px-3">Folio</th>
+              <th class="py-2 px-3">Cliente</th>
+              <th class="py-2 px-3">Cita</th>
+              <th class="py-2 px-3">Anticipación</th>
+              <th class="py-2 px-3">Recordatorio</th>
+              <th class="py-2 px-3">Riesgo No-Show</th>
+              <th class="py-2 px-3">Acción Recomendada</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-800">
+            ${panel.noShowML.predicciones.map(p => {
+              const badge = p.nivel_riesgo === 'Alto'
+                ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                : (p.nivel_riesgo === 'Medio' ? 'bg-amber-500/20 text-amber-300 border-amber-500/40' : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40');
+              return `<tr>
+                <td class="py-2.5 px-3 font-mono text-xs">${p.folio}</td>
+                <td class="py-2.5 px-3 font-medium">${p.cliente}</td>
+                <td class="py-2.5 px-3 text-slate-300">${p.fecha} · ${p.hora}</td>
+                <td class="py-2.5 px-3">${p.anticipacion_dias} días</td>
+                <td class="py-2.5 px-3">${p.recordatorio}</td>
+                <td class="py-2.5 px-3"><span class="px-2.5 py-0.5 rounded-full text-xs border ${badge}">${p.nivel_riesgo} (${p.probabilidad_pct}%)</span></td>
+                <td class="py-2.5 px-3 text-xs text-slate-300">${p.accion_sugerida}</td>
+              </tr>`;
+            }).join('') || '<tr><td colspan="7" class="py-4 text-center text-slate-500">No hay citas próximas pendientes de evaluar.</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+      <h3 class="font-semibold text-lg mb-1">Segmentación de Clientes (RFM / K-Means)</h3>
+      <p class="text-xs text-slate-400 mb-4">${panel.segmentacionML.algoritmo}</p>
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
+        ${Object.entries(panel.segmentacionML.resumenClusters).map(([k, v]) => `
+          <div class="bg-slate-950 border border-slate-800 rounded-lg p-3">
+            <p class="text-xs text-slate-400">${k}</p>
+            <p class="text-xl font-bold mt-1">${v} clientes</p>
+          </div>
+        `).join('')}
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm text-left">
+          <thead class="text-xs uppercase text-slate-400 border-b border-slate-800">
+            <tr>
+              <th class="py-2 px-3">Cliente</th>
+              <th class="py-2 px-3">WhatsApp</th>
+              <th class="py-2 px-3">Visitas (Frecuencia)</th>
+              <th class="py-2 px-3">Última Visita (Recencia)</th>
+              <th class="py-2 px-3">Gasto Acumulado</th>
+              <th class="py-2 px-3">Clúster Asignado</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-800">
+            ${panel.segmentacionML.clientes.map(c => `
+              <tr>
+                <td class="py-2 px-3 font-medium">${c.nombre}</td>
+                <td class="py-2 px-3 text-slate-400">${c.whatsapp}</td>
+                <td class="py-2 px-3">${c.frecuencia} citas</td>
+                <td class="py-2 px-3">Hace ${c.recencia_dias} días</td>
+                <td class="py-2 px-3">$${c.gasto.toFixed(2)} MXN</td>
+                <td class="py-2 px-3 font-semibold text-indigo-300">${c.cluster}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const panelData = ${payloadJson};
+    new Chart(document.getElementById('chartDemanda'), {
+      type: 'bar',
+      data: {
+        labels: panelData.cienciaDatos.porDia.map(d => d.dia),
+        datasets: [{
+          label: 'Citas históricas',
+          data: panelData.cienciaDatos.porDia.map(d => d.citas),
+          backgroundColor: '#6366f1',
+          borderRadius: 6
+        }]
+      },
+      options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } }
+    });
+
+    new Chart(document.getElementById('chartPronostico'), {
+      type: 'line',
+      data: {
+        labels: panelData.demandaML.proyeccion.map(p => p.dia + ' (' + p.fecha.slice(5) + ')'),
+        datasets: [{
+          label: 'Citas estimadas',
+          data: panelData.demandaML.proyeccion.map(p => p.estimado),
+          borderColor: '#10b981',
+          backgroundColor: 'rgba(16, 185, 129, 0.15)',
+          fill: true,
+          tension: 0.35
+        }]
+      },
+      options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } }
+    });
+  </script>
+</body>
+</html>`);
+  } catch (err) {
+    res.status(500).send('Error al generar panel de inteligencia: ' + err.message);
+  }
+});
+
+router.conectarNavegacionDatey = conectarNavegacionDatey;
+module.exports = router;

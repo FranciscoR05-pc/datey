@@ -1,0 +1,1831 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Datey — Panel Administrativo del Negocio</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+    }
+  </style>
+  <link rel="icon" type="image/png" href="/img/logo-datey.png?v=2" />
+</head>
+
+<body class="bg-slate-100 text-slate-800 min-h-screen flex flex-col md:flex-row">
+
+  <!-- Sidebar Administrativo -->
+  <aside class="w-full md:w-64 bg-slate-900 text-slate-300 p-5 flex flex-col justify-between shrink-0">
+    <div class="space-y-6">
+      <div class="flex items-center gap-3 text-white">
+        <a href="/" title="Ir a la pantalla principal"
+          class="inline-flex items-center gap-2.5 group text-white no-underline cursor-pointer">
+          <span
+            class="w-8 h-8 rounded-xl p-1 bg-white flex items-center justify-center shadow-sm ring-1 ring-white/20 group-hover:scale-105 transition-transform shrink-0">
+            <img src="/img/logo-datey.png?v=2" alt="Logo Datey" class="w-full h-full object-contain" />
+          </span>
+          <div>
+            <span class="font-extrabold text-base tracking-tight text-white block leading-none">DATEY<span
+                style="color:#81bf3a;">!</span></span>
+            <p class="text-[11px] text-slate-400 mt-0.5">Panel Administrativo</p>
+          </div>
+        </a>
+      </div>
+
+      <div id="side-biz-card" class="p-3.5 rounded-xl bg-slate-800/90 border border-slate-700 space-y-1.5">
+        <p class="text-[10px] uppercase tracking-wider text-slate-400">Sucursal conectada</p>
+        <p id="side-biz-name" class="text-xs font-bold text-white truncate">Cargando...</p>
+        <p id="side-biz-user" class="text-[11px] text-indigo-300 truncate"></p>
+        <span id="side-biz-plan"
+          class="inline-block mt-1 text-[10px] px-2.5 py-0.5 rounded-full bg-slate-700 text-slate-300 font-bold">
+          Verificando plan...
+        </span>
+        <button id="datey-sidebar-upgrade-btn" type="button" onclick="openProModal()"
+          class="hidden mt-2 w-full px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-amber-500/20 to-indigo-500/20 hover:from-amber-500/30 hover:to-indigo-500/30 border border-amber-400/40 text-amber-200 text-[11px] font-bold transition cursor-pointer">
+          ⚡ Pasarme a Plan Pro
+        </button>
+      </div>
+
+      <nav class="space-y-1 text-xs font-semibold">
+        <button onclick="switchTab('agenda')" id="nav-agenda"
+          class="nav-btn w-full text-left flex items-center justify-between px-3 py-2.5 rounded-xl bg-indigo-600 text-white transition">
+          <span>Agenda y Citas</span>
+          <span id="badge-today" class="bg-white/20 px-2 py-0.5 rounded-full text-[10px]">0</span>
+        </button>
+        <button onclick="switchTab('whatsapp')" id="nav-whatsapp"
+          class="nav-btn w-full text-left flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-slate-800 transition">
+          <span>Chatbot WhatsApp</span>
+          <span id="badge-wa" class="bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded-full text-[10px]">Bot</span>
+        </button>
+        <button onclick="switchTab('servicios')" id="nav-servicios"
+          class="nav-btn w-full text-left block px-3 py-2.5 rounded-xl hover:bg-slate-800 transition">
+          Servicios y Precios
+        </button>
+        <button onclick="switchTab('horarios')" id="nav-horarios"
+          class="nav-btn w-full text-left block px-3 py-2.5 rounded-xl hover:bg-slate-800 transition">
+          Horarios y Bloqueos
+        </button>
+        <button onclick="switchTab('clientes')" id="nav-clientes"
+          class="nav-btn w-full text-left block px-3 py-2.5 rounded-xl hover:bg-slate-800 transition">
+          Historial de Clientes
+        </button>
+        <button onclick="switchTab('reportes')" id="nav-reportes"
+          class="nav-btn w-full text-left block px-3 py-2.5 rounded-xl hover:bg-slate-800 transition">
+          Resumen e Ingresos
+        </button>
+        <a id="datey-sidebar-analytics-btn" href="/admin/inteligencia" onclick="handleAnalyticsClick(event)"
+          class="w-full flex items-center gap-2 px-3 py-2.5 rounded-xl text-slate-300 hover:bg-slate-800 hover:text-white transition cursor-pointer">
+          <span class="truncate">Análisis y ML</span>
+          <span id="datey-sidebar-analytics-lock" class="hidden text-xs">🔒</span>
+          <span id="datey-sidebar-analytics-badge"
+            class="ml-auto px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-500/20 text-amber-300 border border-amber-500/30">PRO</span>
+        </a>
+        <button onclick="switchTab('perfil')" id="nav-perfil"
+          class="nav-btn w-full text-left block px-3 py-2.5 rounded-xl hover:bg-slate-800 transition">
+          Personalizar Página y QR
+        </button>
+      </nav>
+    </div>
+
+    <div class="mt-8 space-y-2">
+      <a id="btn-public-page" href="/" target="_blank"
+        class="block w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-center text-xs font-bold shadow transition">
+        Ver Mi Página Pública ↗
+      </a>
+      <button onclick="logout()"
+        class="w-full py-2 px-3 rounded-xl bg-slate-800 hover:bg-rose-900/60 text-slate-300 hover:text-rose-200 text-xs font-semibold transition">
+        Cerrar Sesión
+      </button>
+    </div>
+  </aside>
+
+  <!-- Contenido Principal -->
+  <main class="flex-1 p-6 md:p-8 overflow-y-auto space-y-6">
+
+    <!-- Banner de Notificación del Chatbot -->
+    <div id="bot-toast"
+      class="hidden p-4 rounded-2xl bg-emerald-950 text-emerald-100 border border-emerald-700 shadow-lg flex items-start justify-between gap-4 text-xs">
+      <div class="space-y-1">
+        <p id="bot-toast-title" class="font-extrabold text-emerald-300">Mensaje automático enviado por Chatbot WhatsApp
+        </p>
+        <p id="bot-toast-body" class="text-emerald-100/90 whitespace-pre-line"></p>
+      </div>
+      <button onclick="document.getElementById('bot-toast').classList.add('hidden')"
+        class="text-emerald-300 hover:text-white font-bold">✕</button>
+    </div>
+
+    <!-- SECCIÓN 1: AGENDA Y CITAS -->
+    <section id="tab-agenda" class="tab-section space-y-6">
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 class="text-2xl font-extrabold text-slate-900">Agenda de Citas</h1>
+          <p class="text-xs text-slate-500">Gestiona reservaciones, cancela con aviso automático de disculpa o registra
+            citas manuales</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <input type="date" id="filter-date"
+            class="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold" />
+          <select id="filter-status"
+            class="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold">
+            <option value="Todas">Todos los estados</option>
+            <option value="Confirmada">Confirmadas</option>
+            <option value="Pendiente">Pendientes</option>
+            <option value="Atendida">Atendidas</option>
+            <option value="Cancelada">Canceladas</option>
+          </select>
+          <button onclick="openManualModal()"
+            class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow">
+            + Agendar Cita Manual
+          </button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+          <p class="text-[11px] font-bold text-slate-400 uppercase">Citas en Fecha</p>
+          <p id="kpi-total" class="text-2xl font-extrabold text-slate-900 mt-1">0</p>
+        </div>
+        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+          <p class="text-[11px] font-bold text-emerald-600 uppercase">Confirmadas / Atendidas</p>
+          <p id="kpi-conf" class="text-2xl font-extrabold text-emerald-700 mt-1">0</p>
+        </div>
+        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+          <p class="text-[11px] font-bold text-amber-600 uppercase">Pendientes</p>
+          <p id="kpi-pend" class="text-2xl font-extrabold text-amber-600 mt-1">0</p>
+        </div>
+        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+          <p class="text-[11px] font-bold text-indigo-600 uppercase">Ingreso Estimado</p>
+          <p id="kpi-rev" class="text-2xl font-extrabold text-indigo-900 mt-1">$0</p>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr class="bg-slate-50 border-b border-slate-200 text-slate-400 uppercase text-[11px]">
+              <th class="py-3 px-4">Folio / Hora</th>
+              <th class="py-3 px-4">Cliente</th>
+              <th class="py-3 px-4">Servicio</th>
+              <th class="py-3 px-4">Estado</th>
+              <th class="py-3 px-4 text-right">Acciones Rápidas</th>
+            </tr>
+          </thead>
+          <tbody id="citas-tbody" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- SECCIÓN: CHATBOT AUTOMATIZADO WHATSAPP -->
+    <section id="tab-whatsapp" class="tab-section hidden space-y-6">
+      <div>
+        <h1 class="text-2xl font-extrabold text-slate-900">Chatbot Automatizado de WhatsApp</h1>
+        <p class="text-xs text-slate-500">Envía confirmaciones automáticas al agendar y mensajes de disculpa al cancelar
+          una cita</p>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+          <div class="flex items-center justify-between">
+            <h2 class="font-bold text-sm text-slate-900">Conexión del Bot</h2>
+            <span id="wa-status-pill"
+              class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">
+              Activo
+            </span>
+          </div>
+
+          <p id="wa-status-desc" class="text-xs text-slate-600 leading-relaxed">
+            El motor del chatbot procesa automáticamente todas las confirmaciones de cita y las disculpas por
+            cancelación.
+          </p>
+
+          <div id="wa-qr-box" class="hidden p-4 rounded-2xl bg-slate-50 border border-slate-200 text-center space-y-2">
+            <p class="text-xs font-bold text-slate-800">Escanea con WhatsApp en tu teléfono:</p>
+            <img id="wa-qr-img" src="" alt="QR WhatsApp Bot"
+              class="w-44 h-44 mx-auto rounded-xl border border-slate-200 bg-white p-2" />
+            <p class="text-[11px] text-slate-500">WhatsApp → Dispositivos vinculados → Vincular un dispositivo</p>
+          </div>
+
+          <div class="p-3.5 rounded-xl bg-indigo-50 border border-indigo-100 text-[11px] text-indigo-950 space-y-1.5">
+            <p class="font-bold">Disparadores Automáticos Activos:</p>
+            <p>• <strong>Nueva reservación:</strong> Envía folio, fecha, hora y dirección.</p>
+            <p>• <strong>Cancelación por admin:</strong> Envía mensaje de disculpa y enlace para reagendar.</p>
+            <p>• <strong>Respuestas inteligentes:</strong> Responde consultas de horarios y ubicación 24/7.</p>
+          </div>
+
+          <button onclick="refreshWhatsappStatus(true)"
+            class="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-indigo-900 text-white text-xs font-bold transition">
+            Actualizar Estado / Generar QR
+          </button>
+        </div>
+
+        <div class="lg:col-span-8 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+          <div class="flex items-center justify-between">
+            <h2 class="font-bold text-sm text-slate-900">Historial de Envíos Automáticos del Chatbot</h2>
+            <button onclick="loadWhatsappMessages()" class="text-xs font-bold text-indigo-700 hover:underline">
+              Refrescar historial
+            </button>
+          </div>
+
+          <div id="wa-messages-list" class="space-y-3 max-h-[520px] overflow-y-auto pr-1 text-xs"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECCIÓN 2: SERVICIOS Y PRECIOS -->
+    <section id="tab-servicios" class="tab-section hidden space-y-6">
+      <div>
+        <h1 class="text-2xl font-extrabold text-slate-900">Catálogo de Servicios de Mi Local</h1>
+        <p class="text-xs text-slate-500">Agrega, edita o pausa los cortes y servicios visibles en tu página pública</p>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <form id="service-form"
+          class="lg:col-span-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4 h-fit">
+          <div class="flex items-center justify-between">
+            <h2 id="srv-form-title" class="font-bold text-sm text-slate-900">Registrar Nuevo Servicio</h2>
+            <button type="button" id="srv-cancel-edit" onclick="cancelarEdicionServicio()"
+              class="hidden text-[11px] font-bold text-rose-600 hover:underline">
+              Cancelar edición
+            </button>
+          </div>
+
+          <input type="hidden" id="srv-edit-id" value="" />
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Nombre del servicio *</label>
+            <input type="text" id="srv-nombre" required placeholder="Ej. Corte y Barba VIP"
+              class="w-full px-3 py-2 text-xs rounded-xl border border-slate-300" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Descripción breve</label>
+            <input type="text" id="srv-desc" placeholder="Incluye lavado y toalla caliente"
+              class="w-full px-3 py-2 text-xs rounded-xl border border-slate-300" />
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Precio (MXN) *</label>
+              <input type="number" id="srv-precio" required min="0" step="1" placeholder="250"
+                class="w-full px-3 py-2 text-xs rounded-xl border border-slate-300" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Duración (min) *</label>
+              <select id="srv-duracion" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-300">
+                <option value="15">15 min</option>
+                <option value="20">20 min</option>
+                <option value="30" selected>30 min</option>
+                <option value="45">45 min</option>
+                <option value="60">60 min</option>
+                <option value="90">90 min</option>
+              </select>
+            </div>
+          </div>
+          <button type="submit" id="srv-submit-btn"
+            class="w-full py-2.5 rounded-xl bg-indigo-900 hover:bg-indigo-800 text-white text-xs font-bold shadow">
+            + Guardar Servicio
+          </button>
+        </form>
+
+        <div class="lg:col-span-8 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+          <h2 class="font-bold text-sm text-slate-900 mb-4">Servicios Activos e Inactivos</h2>
+          <div id="admin-services-list" class="divide-y divide-slate-100 text-xs"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECCIÓN 3: HORARIOS Y BLOQUEOS -->
+    <section id="tab-horarios" class="tab-section hidden space-y-6">
+      <div>
+        <h1 class="text-2xl font-extrabold text-slate-900">Horarios de Atención y Bloqueos</h1>
+        <p class="text-xs text-slate-500">Define los días laborales de tu barbería y bloquea rangos horarios no
+          disponibles</p>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+          <div class="flex items-center justify-between">
+            <h2 class="font-bold text-sm text-slate-900">Jornada Semanal</h2>
+            <button onclick="saveWeeklySchedule()"
+              class="px-3.5 py-1.5 rounded-xl bg-indigo-900 text-white text-xs font-bold">
+              Guardar Horarios
+            </button>
+          </div>
+          <div id="weekly-schedule-list" class="space-y-2 text-xs"></div>
+        </div>
+
+        <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+          <h2 class="font-bold text-sm text-slate-900">Bloquear Horarios No Disponibles</h2>
+          <form id="block-form"
+            class="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 text-xs">
+            <div>
+              <label class="block font-semibold text-slate-700 mb-1">Fecha</label>
+              <input type="date" id="blk-fecha" required
+                class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white" />
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-700 mb-1">Motivo</label>
+              <input type="text" id="blk-motivo" required placeholder="Ej. Comida / Mantenimiento"
+                class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white" />
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-700 mb-1">Hora inicio</label>
+              <input type="time" id="blk-inicio" required value="14:00"
+                class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white" />
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-700 mb-1">Hora fin</label>
+              <input type="time" id="blk-fin" required value="15:00"
+                class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white" />
+            </div>
+            <button type="submit"
+              class="col-span-2 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold">
+              + Bloquear Rango Horario
+            </button>
+          </form>
+
+          <div id="blocks-list" class="space-y-2 text-xs"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECCIÓN 4: HISTORIAL DE CLIENTES -->
+    <section id="tab-clientes" class="tab-section hidden space-y-6">
+      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div>
+          <h1 class="text-2xl font-extrabold text-slate-900">Historial de Clientes de Mi Local</h1>
+          <p class="text-xs text-slate-500">Clientes frecuentes que han reservado en este establecimiento</p>
+        </div>
+        <button type="button" onclick="descargarClientesExcel()"
+          class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition shadow-sm flex items-center gap-2 self-start md:self-auto">
+          Descargar Excel
+        </button>
+      </div>
+
+      <!-- Barra de búsqueda y filtros -->
+      <div
+        class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
+        <div class="relative flex-1">
+          <input type="text" id="clientes-search" oninput="filtrarYRenderizarClientes()"
+            placeholder="Buscar cliente por nombre o teléfono..."
+            class="w-full pl-3.5 pr-4 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div class="flex items-center gap-2">
+          <select id="clientes-filter" onchange="filtrarYRenderizarClientes()"
+            class="px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="todos">Todos los clientes</option>
+            <option value="frecuentes">Frecuentes (3+ citas)</option>
+            <option value="mayor-gasto">Mayor consumo ($)</option>
+            <option value="recientes">Visita más reciente</option>
+          </select>
+          <span id="clientes-count-badge"
+            class="px-3 py-2 rounded-xl bg-slate-100 text-slate-600 text-[11px] font-bold whitespace-nowrap">
+            0 clientes
+          </span>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr class="bg-slate-50 border-b border-slate-200 text-slate-400 uppercase text-[11px]">
+              <th class="py-3 px-4">Cliente</th>
+              <th class="py-3 px-4">WhatsApp</th>
+              <th class="py-3 px-4">Total Citas</th>
+              <th class="py-3 px-4">Última Visita</th>
+              <th class="py-3 px-4 text-right">Consumo Acumulado</th>
+              <th class="py-3 px-4 text-center">Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="clientes-tbody" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- SECCIÓN 5: RESUMEN E INGRESOS -->
+    <section id="tab-reportes" class="tab-section hidden space-y-6">
+      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div>
+          <h1 class="text-2xl font-extrabold text-slate-900">Resumen Operativo e Ingresos</h1>
+          <p class="text-xs text-slate-500">Métricas financieras, ticket promedio y rendimiento por servicio</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="report-period-filter" onchange="renderizarReportesFiltrados()"
+            class="px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-700 shadow-sm">
+            <option value="todo">Todo el historial</option>
+            <option value="mes">Este mes</option>
+            <option value="semana">Últimos 7 días</option>
+            <option value="hoy">Hoy</option>
+          </select>
+          <button type="button" onclick="descargarReporteFinancieroCSV()"
+            class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition shadow-sm flex items-center gap-2 self-start md:self-auto">
+            Descargar Excel (.xlsx)
+          </button>
+        </div>
+      </div>
+
+      <div id="report-kpis" class="grid grid-cols-2 lg:grid-cols-5 gap-4"></div>
+
+      <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="font-bold text-sm text-slate-900">Desglose de Ingresos por Servicio</h2>
+          <span id="report-ticket-badge"
+            class="px-3 py-1 rounded-full bg-indigo-50 text-indigo-800 text-[11px] font-bold">
+            Ticket promedio: $0.00
+          </span>
+        </div>
+        <div id="report-services" class="space-y-3 text-xs"></div>
+      </div>
+    </section>
+
+    <!-- SECCIÓN 6: PERSONALIZAR PÁGINA DEL LOCAL Y EXHIBIDOR QR -->
+    <section id="tab-perfil" class="tab-section hidden space-y-6">
+      <div>
+        <h1 class="text-2xl font-extrabold text-slate-900">Personalizar Página de Mi Barbería y QR</h1>
+        <p class="text-xs text-slate-500">Configura la imagen de tu sucursal, promociones, datos de contacto y código QR
+          exclusivo</p>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <form id="profile-form"
+          class="lg:col-span-7 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4 text-xs">
+          <h2 class="font-bold text-sm text-slate-900">Identidad Visual y Datos Públicos</h2>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label class="block font-semibold text-slate-600 mb-1">Nombre comercial *</label>
+              <input type="text" id="prof-nombre" required
+                class="w-full px-3 py-2 rounded-xl border border-slate-300" />
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-600 mb-1">Estilo / Giro del local</label>
+              <input type="text" id="prof-giro" placeholder="Ej. Barbería Tradicional"
+                class="w-full px-3 py-2 rounded-xl border border-slate-300" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label class="block font-semibold text-slate-600 mb-1">Teléfono / WhatsApp *</label>
+              <input type="text" id="prof-telefono" required
+                class="w-full px-3 py-2 rounded-xl border border-slate-300" />
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-600 mb-1">Instagram del local (opcional)</label>
+              <input type="text" id="prof-instagram" placeholder="@mibarberia"
+                class="w-full px-3 py-2 rounded-xl border border-slate-300" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label class="block font-semibold text-slate-600 mb-1">Color de encabezado de tu página</label>
+              <select id="prof-tema" class="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold">
+                <option value="indigo">Azul Marino Corporativo</option>
+                <option value="emerald">Verde Esmeralda</option>
+                <option value="slate">Negro / Grafito Elegante</option>
+                <option value="amber">Dorado / Ámbar Clásico</option>
+                <option value="rose">Vino / Carmesí Moderno</option>
+              </select>
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-600 mb-1">Nueva contraseña (dejar vacío para no
+                cambiar)</label>
+              <input type="password" id="prof-newpass" placeholder="••••••"
+                class="w-full px-3 py-2 rounded-xl border border-slate-300" />
+            </div>
+          </div>
+
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Banner de promoción o aviso destacado (aparece arriba
+              de tu página)</label>
+            <input type="text" id="prof-aviso" placeholder="Ej. ¡Martes de Corte + Barba $250! Aceptamos tarjeta."
+              class="w-full px-3 py-2 rounded-xl border border-slate-300" />
+          </div>
+
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Dirección física del local</label>
+            <input type="text" id="prof-direccion" class="w-full px-3 py-2 rounded-xl border border-slate-300" />
+          </div>
+
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Descripción bienvenida para clientes</label>
+            <textarea id="prof-desc" rows="2" class="w-full px-3 py-2 rounded-xl border border-slate-300"></textarea>
+          </div>
+
+          <!-- Galería de Fotos del Local -->
+          <div class="pt-2 border-t border-slate-100 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <label class="block font-semibold text-slate-700">Fotos del local y trabajos (máx. 4 fotos)</label>
+              <span id="prof-fotos-count" class="text-[11px] font-bold text-indigo-700">0 / 4 fotos</span>
+            </div>
+            <label class="flex flex-col items-center justify-center p-4 border-2 border-dashed border-slate-300 hover:border-indigo-500 rounded-xl bg-slate-50 hover:bg-indigo-50/30 cursor-pointer transition text-center">
+              <span class="font-bold text-slate-700">📸 Haz clic para subir fotos de tu barbería</span>
+              <span class="text-[11px] text-slate-400 mt-0.5">JPG, PNG o WebP (fachada, sillas, cortes)</span>
+              <input type="file" id="prof-fotos-input" accept="image/png,image/jpeg,image/webp" multiple class="hidden" onchange="subirFotosLocal(this.files)" />
+            </label>
+            <div id="prof-fotos-grid" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5"></div>
+          </div>
+
+          <div class="flex items-center justify-between pt-2">
+            <span id="prof-saved-msg" class="text-emerald-600 font-bold hidden">✓ Cambios guardados en tu página
+              pública</span>
+            <button type="submit" class="px-5 py-2.5 rounded-xl bg-indigo-900 hover:bg-indigo-800 text-white font-bold">
+              Guardar Cambios
+            </button>
+          </div>
+        </form>
+
+        <!-- Tarjeta QR Exclusiva del Local -->
+        <div
+          class="lg:col-span-5 bg-gradient-to-br from-slate-900 to-indigo-950 text-white p-6 rounded-2xl shadow-lg flex flex-col items-center justify-center text-center space-y-4">
+          <span class="px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-[11px] font-bold">
+            Exhibidor QR Exclusivo de Tu Barbería
+          </span>
+          <h3 id="qr-biz-title" class="font-extrabold text-lg">Mi Local</h3>
+          <div class="bg-white p-3 rounded-2xl shadow-md">
+            <img id="qr-img" src="" alt="Código QR Datey" class="w-40 h-40" crossorigin="anonymous" />
+          </div>
+          <p class="text-xs text-indigo-200 max-w-xs">
+            Imprime este QR o comparte tu enlace directo en redes sociales para que tus clientes reserven sin instalar
+            nada.
+          </p>
+          <a id="qr-url-label" href="/" target="_blank" class="text-xs font-bold text-emerald-400 underline break-all">
+            http://localhost:3000
+          </a>
+
+          <div class="flex flex-wrap items-center justify-center gap-2 pt-2 w-full">
+            <button type="button" onclick="copiarEnlaceBarberia()"
+              class="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition flex items-center gap-1.5 border border-white/15">
+              Copiar enlace
+            </button>
+            <button type="button" onclick="descargarQrPng()"
+              class="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold transition flex items-center gap-1.5 shadow-sm">
+              Descargar QR (PNG)
+            </button>
+          </div>
+          <span id="qr-action-feedback" class="text-[11px] font-semibold text-emerald-300 hidden"></span>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Modal para Agendar Cita Manual -->
+  <div id="manual-modal" class="hidden fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <h3 class="font-extrabold text-base text-slate-900">Agendar Cita Manual</h3>
+        <button onclick="closeManualModal()" class="text-slate-400 hover:text-slate-700 font-bold">✕</button>
+      </div>
+      <form id="manual-form" class="space-y-3 text-xs">
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Servicio</label>
+          <select id="man-servicio" required class="w-full px-3 py-2 rounded-xl border border-slate-300"></select>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Fecha</label>
+            <input type="date" id="man-fecha" required class="w-full px-3 py-2 rounded-xl border border-slate-300" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Hora inicio</label>
+            <input type="time" id="man-hora" required value="12:00"
+              class="w-full px-3 py-2 rounded-xl border border-slate-300" />
+          </div>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">Nombre del cliente</label>
+          <input type="text" id="man-cliente" required placeholder="Nombre completo"
+            class="w-full px-3 py-2 rounded-xl border border-slate-300" />
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-600 mb-1">WhatsApp</label>
+          <input type="tel" id="man-whatsapp" required maxlength="10" placeholder="10 dígitos"
+            oninput="this.value = this.value.replace(/\D/g, '').slice(0, 10)"
+            class="w-full px-3 py-2 rounded-xl border border-slate-300" />
+        </div>
+        <p id="man-error" class="hidden text-rose-600 font-semibold"></p>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeManualModal()"
+            class="px-4 py-2 rounded-xl bg-slate-100 font-semibold">Cancelar</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 text-white font-bold">Guardar Cita</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Plan Pro -->
+  <div id="datey-pro-modal"
+    class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div
+      class="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl relative overflow-hidden">
+      <div class="text-center">
+        <div
+          class="w-12 h-12 rounded-2xl bg-indigo-500/15 border border-indigo-500/30 text-indigo-400 flex items-center justify-center mx-auto mb-3 text-xl">
+          🚀
+        </div>
+        <span
+          class="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 mb-2">
+          Datey Plan Pro · $199 MXN/mes
+        </span>
+        <h3 class="text-xl font-extrabold text-white">Desbloquea Análisis de Datos &amp; ML</h3>
+        <p id="datey-pro-modal-msg" class="text-slate-400 text-xs mt-1.5 leading-relaxed">
+          Activa el Plan Pro en tu sucursal para acceder al panel predictivo con Inteligencia Artificial.
+        </p>
+      </div>
+
+      <div
+        class="mt-4 bg-slate-950/80 border border-slate-800 rounded-xl p-3.5 text-left space-y-2 text-xs text-slate-300">
+        <div class="flex items-center gap-2"><span class="text-emerald-400 font-bold">✓</span><span>Predictor de
+            inasistencias (No-Show) por cita</span></div>
+        <div class="flex items-center gap-2"><span class="text-emerald-400 font-bold">✓</span><span>Pronóstico de
+            demanda semanal con Machine Learning</span></div>
+        <div class="flex items-center gap-2"><span class="text-emerald-400 font-bold">✓</span><span>Segmentación
+            automática de clientes (RFM / K-Means)</span></div>
+        <div class="flex items-center gap-2"><span class="text-emerald-400 font-bold">✓</span><span>Exportación de
+            dataset CSV listo para Google Colab</span></div>
+      </div>
+
+      <div
+        class="mt-4 bg-slate-950/60 border border-slate-800/80 rounded-xl p-3 flex items-center justify-between text-xs">
+        <div class="text-left">
+          <p class="text-slate-400 text-[11px]">Método de pago demo</p>
+          <p class="text-slate-200 font-semibold">💳 •••• 4242 · Activación inmediata</p>
+        </div>
+        <span class="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-bold text-[11px]">$199/mes</span>
+      </div>
+
+      <p id="datey-pro-feedback" class="hidden mt-3 text-xs font-semibold text-emerald-400 text-center"></p>
+
+      <div class="mt-5 flex flex-col sm:flex-row gap-2.5">
+        <button type="button" onclick="document.getElementById('datey-pro-modal').classList.add('hidden')"
+          class="w-full sm:w-1/3 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition">
+          Cancelar
+        </button>
+        <button type="button" id="datey-btn-confirmar-pro" onclick="dateyActivarPlanPro()"
+          class="w-full sm:w-2/3 px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-emerald-600 hover:from-indigo-500 hover:to-emerald-500 text-white text-xs font-extrabold shadow-lg transition cursor-pointer">
+          ⚡ Suscribirme y Activar Pro
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const token = localStorage.getItem('datey_token');
+    if (!token) {
+      window.location.href = '/';
+    }
+
+    let negocioCache = null;
+    let serviciosCache = [];
+    let horariosCache = [];
+    let tienePlanPro = false;
+
+    function showBotToast(title, body) {
+      const toast = document.getElementById('bot-toast');
+      document.getElementById('bot-toast-title').textContent = title;
+      document.getElementById('bot-toast-body').textContent = body;
+      toast.classList.remove('hidden');
+    }
+
+    async function copiarEnlaceBarberia() {
+      const url = document.getElementById('qr-url-label').href;
+      const feedback = document.getElementById('qr-action-feedback');
+      try {
+        await navigator.clipboard.writeText(url);
+        feedback.textContent = '¡Enlace copiado al portapapeles!';
+        feedback.classList.remove('hidden');
+        setTimeout(() => feedback.classList.add('hidden'), 2500);
+      } catch (err) {
+        prompt('Copia el enlace de tu barbería:', url);
+      }
+    }
+
+    async function descargarQrPng() {
+      const img = document.getElementById('qr-img');
+      const bizName = (document.getElementById('qr-biz-title').textContent || 'barberia')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-');
+      const feedback = document.getElementById('qr-action-feedback');
+
+      if (!img || !img.src) return;
+
+      try {
+        const response = await fetch(img.src);
+        const blob = await response.blob();
+        const blobUrl = URL.createObjectURL(blob);
+
+        const link = document.createElement('a');
+        link.href = blobUrl;
+        link.download = `qr-${bizName}.png`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(blobUrl);
+
+        feedback.textContent = '¡Código QR descargado como PNG!';
+        feedback.classList.remove('hidden');
+        setTimeout(() => feedback.classList.add('hidden'), 2500);
+      } catch (err) {
+        window.open(img.src, '_blank');
+      }
+    }
+
+    async function apiFetch(url, options = {}) {
+      const headers = {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`,
+        ...(options.headers || {})
+      };
+      const res = await fetch(url, { ...options, headers });
+      if (res.status === 401) {
+        localStorage.removeItem('datey_token');
+        localStorage.removeItem('datey_negocio');
+        window.location.href = '/';
+        throw new Error('Sesión expirada');
+      }
+      return res;
+    }
+
+    async function logout() {
+      try {
+        await apiFetch('/api/auth/logout', { method: 'POST' });
+      } catch (e) { }
+      localStorage.removeItem('datey_token');
+      localStorage.removeItem('datey_negocio');
+      window.location.href = '/';
+    }
+
+    function getTodayLocalISO() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    function syncPlanUI(planRaw) {
+      const planStr = String(planRaw || 'basico');
+      tienePlanPro = planStr.toLowerCase().includes('pro');
+
+      const planBadge = document.getElementById('side-biz-plan');
+      const upgradeBtn = document.getElementById('datey-sidebar-upgrade-btn');
+      const analyticsBtn = document.getElementById('datey-sidebar-analytics-btn');
+      const analyticsBadge = document.getElementById('datey-sidebar-analytics-badge');
+      const analyticsLock = document.getElementById('datey-sidebar-analytics-lock');
+
+      if (tienePlanPro) {
+        planBadge.textContent = 'Plan Pro · Activo';
+        planBadge.className = 'inline-block mt-1 text-[10px] px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-bold';
+        upgradeBtn.classList.add('hidden');
+        analyticsBtn.classList.remove('opacity-75');
+        analyticsBadge.className = 'ml-auto px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
+        analyticsLock.classList.add('hidden');
+      } else {
+        planBadge.textContent = 'Plan Básico';
+        planBadge.className = 'inline-block mt-1 text-[10px] px-2.5 py-0.5 rounded-full bg-slate-700 text-slate-300 font-bold';
+        upgradeBtn.classList.remove('hidden');
+        analyticsBtn.classList.add('opacity-75');
+        analyticsBadge.className = 'ml-auto px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-500/20 text-amber-300 border border-amber-500/30';
+        analyticsLock.classList.remove('hidden');
+      }
+    }
+
+    function openProModal() {
+      const msg = document.getElementById('datey-pro-modal-msg');
+      msg.innerHTML = `Tu sucursal tiene actualmente <strong>Plan Básico</strong>. Suscríbete al <strong class="text-emerald-400">Plan Pro</strong> en 1 clic para desbloquear el panel predictivo.`;
+      document.getElementById('datey-pro-modal').classList.remove('hidden');
+    }
+
+    function handleAnalyticsClick(e) {
+      if (!tienePlanPro) {
+        e.preventDefault();
+        openProModal();
+      }
+    }
+
+    async function dateyActivarPlanPro() {
+      const btnConfirmar = document.getElementById('datey-btn-confirmar-pro');
+      const feedback = document.getElementById('datey-pro-feedback');
+      btnConfirmar.disabled = true;
+      btnConfirmar.textContent = 'Conectando con Stripe...';
+
+      try {
+        const resp = await apiFetch('/api/admin/stripe/checkout-pro', { method: 'POST' });
+        const text = await resp.text();
+        let data;
+        try {
+          data = JSON.parse(text);
+        } catch (e) {
+          throw new Error('El servidor respondió con HTML en lugar de JSON (Status ' + resp.status + '). Revisa que server.js esté guardado y reiniciado.');
+        }
+
+        if (!resp.ok || !data.url) {
+          throw new Error(data.error || 'No se pudo iniciar la pasarela de pago');
+        }
+        feedback.textContent = 'Redirigiendo a pasarela segura de Stripe...';
+        feedback.classList.remove('hidden');
+        window.location.href = data.url;
+      } catch (err) {
+        btnConfirmar.disabled = false;
+        btnConfirmar.textContent = '⚡ Suscribirme y Activar Pro';
+        alert('Error: ' + err.message);
+      }
+    }
+
+    async function verificarRetornoStripe() {
+      const params = new URLSearchParams(window.location.search);
+      const sessionId = params.get('stripe_session_id');
+      if (!sessionId) return;
+
+      try {
+        const resp = await apiFetch('/api/admin/stripe/confirmar-pro', {
+          method: 'POST',
+          body: JSON.stringify({ session_id: sessionId })
+        });
+        const data = await resp.json();
+        if (resp.ok && data.ok) {
+          window.history.replaceState({}, document.title, '/admin.html');
+          showBotToast('Suscripción Plan Pro Activada', 'Tu pago fue procesado por Stripe y ya tienes acceso a Análisis y ML.');
+        } else {
+          alert('No se pudo confirmar el pago: ' + (data.error || 'Error desconocido'));
+        }
+      } catch (e) {
+        alert('Error al confirmar pago con Stripe: ' + e.message);
+      }
+    }
+
+    function switchTab(tabName) {
+      document.querySelectorAll('.tab-section').forEach(el => el.classList.add('hidden'));
+      document.getElementById('tab-' + tabName).classList.remove('hidden');
+
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        btn.classList.remove('bg-indigo-600', 'text-white');
+        btn.classList.add('text-slate-300');
+      });
+      const active = document.getElementById('nav-' + tabName);
+      active.classList.add('bg-indigo-600', 'text-white');
+      active.classList.remove('text-slate-300');
+
+      if (tabName === 'agenda') loadCitas();
+      if (tabName === 'whatsapp') { refreshWhatsappStatus(false); loadWhatsappMessages(); }
+      if (tabName === 'servicios') loadServicios();
+      if (tabName === 'horarios') { loadHorarios(); loadBloqueos(); }
+      if (tabName === 'clientes') loadClientes();
+      if (tabName === 'reportes') loadReportes();
+      if (tabName === 'perfil') loadPerfil();
+    }
+
+    async function initAdmin() {
+      const today = getTodayLocalISO();
+      document.getElementById('filter-date').value = today;
+      document.getElementById('blk-fecha').value = today;
+      document.getElementById('man-fecha').value = today;
+
+      document.getElementById('filter-date').addEventListener('change', loadCitas);
+      document.getElementById('filter-status').addEventListener('change', loadCitas);
+
+      await verificarRetornoStripe();
+      await loadPerfil();
+      await loadServicios();
+      await loadCitas();
+    }
+
+    async function loadPerfil() {
+      const res = await apiFetch('/api/admin/negocio');
+      negocioCache = await res.json();
+
+      document.getElementById('side-biz-name').textContent = negocioCache.nombre;
+      document.getElementById('side-biz-user').textContent = `Usuario: ${negocioCache.usuario}`;
+      syncPlanUI(negocioCache.plan);
+
+      document.getElementById('prof-nombre').value = negocioCache.nombre;
+      document.getElementById('prof-giro').value = negocioCache.giro || '';
+      document.getElementById('prof-instagram').value = negocioCache.instagram || '';
+      document.getElementById('prof-aviso').value = negocioCache.aviso_destacado || '';
+      document.getElementById('prof-direccion').value = negocioCache.direccion || '';
+      document.getElementById('prof-telefono').value = negocioCache.telefono || '';
+      document.getElementById('prof-desc').value = negocioCache.descripcion || '';
+      document.getElementById('prof-tema').value = negocioCache.color_tema || 'indigo';
+
+      const publicUrl = `${window.location.origin}/?negocio=${encodeURIComponent(negocioCache.slug)}`;
+      document.getElementById('btn-public-page').href = publicUrl;
+      document.getElementById('qr-biz-title').textContent = negocioCache.nombre;
+      document.getElementById('qr-url-label').textContent = publicUrl;
+      document.getElementById('qr-url-label').href = publicUrl;
+      document.getElementById('qr-img').src = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(publicUrl)}`;
+      renderFotosAdmin(negocioCache.fotos_json);
+    }
+
+    document.getElementById('profile-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const payload = {
+        nombre: document.getElementById('prof-nombre').value,
+        giro: document.getElementById('prof-giro').value,
+        instagram: document.getElementById('prof-instagram').value,
+        aviso_destacado: document.getElementById('prof-aviso').value,
+        direccion: document.getElementById('prof-direccion').value,
+        telefono: document.getElementById('prof-telefono').value,
+        descripcion: document.getElementById('prof-desc').value,
+        color_tema: document.getElementById('prof-tema').value,
+        new_password: document.getElementById('prof-newpass').value
+      };
+
+      let res = await apiFetch('/api/admin/negocio', {
+        method: 'PUT',
+        body: JSON.stringify(payload)
+      });
+      let data = await res.json();
+
+      // Si cambió contraseña o teléfono, el servidor solicita verificación OTP
+      if (res.status === 403 && data.requireOtp) {
+        const otpReq = await fetch('/api/auth/otp/solicitar', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ telefono: data.targetPhone, motivo: 'cambio de contraseña o teléfono' })
+        });
+        const otpInfo = await otpReq.json();
+        const hintExtra = otpInfo.demo_code ? `\n[Código de prueba: ${otpInfo.demo_code}]` : '';
+        const codigoIngresado = prompt(`Seguridad Datey: Ingresa el código OTP de 6 dígitos enviado al +52 ${data.targetPhone}:${hintExtra}`);
+        if (!codigoIngresado) return;
+
+        const verifRes = await fetch('/api/auth/otp/verificar', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ telefono: data.targetPhone, codigo: codigoIngresado.trim() })
+        });
+        const verifData = await verifRes.json();
+        if (!verifRes.ok) {
+          alert(verifData.error || 'Código OTP inválido.');
+          return;
+        }
+
+        // Reintentar guardar cambios una vez verificado el OTP
+        res = await apiFetch('/api/admin/negocio', {
+          method: 'PUT',
+          body: JSON.stringify(payload)
+        });
+        data = await res.json();
+      }
+
+      if (!res.ok) {
+        alert(data.error || 'No se pudieron guardar los cambios.');
+        return;
+      }
+
+      document.getElementById('prof-newpass').value = '';
+      await loadPerfil();
+      const msg = document.getElementById('prof-saved-msg');
+      msg.classList.remove('hidden');
+      setTimeout(() => msg.classList.add('hidden'), 2500);
+    });
+
+    async function loadCitas() {
+      const fecha = document.getElementById('filter-date').value;
+      const estado = document.getElementById('filter-status').value;
+      const params = new URLSearchParams();
+      if (fecha) params.append('fecha', fecha);
+      if (estado) params.append('estado', estado);
+
+      const res = await apiFetch(`/api/admin/citas?${params.toString()}`);
+      const citas = await res.json();
+
+      document.getElementById('badge-today').textContent = citas.length;
+      document.getElementById('kpi-total').textContent = citas.length;
+      document.getElementById('kpi-conf').textContent = citas.filter(c => c.estado === 'Confirmada' || c.estado === 'Atendida').length;
+      document.getElementById('kpi-pend').textContent = citas.filter(c => c.estado === 'Pendiente').length;
+      const rev = citas.filter(c => c.estado !== 'Cancelada').reduce((acc, c) => acc + Number(c.servicio_precio), 0);
+      document.getElementById('kpi-rev').textContent = `$${rev.toLocaleString('es-MX')}`;
+
+      const tbody = document.getElementById('citas-tbody');
+      if (citas.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" class="py-8 text-center text-slate-400">No hay citas registradas para esta fecha y filtro.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = citas.map(c => {
+        const badgeClass =
+          c.estado === 'Confirmada' ? 'bg-emerald-100 text-emerald-800' :
+            c.estado === 'Pendiente' ? 'bg-amber-100 text-amber-800' :
+              c.estado === 'Atendida' ? 'bg-slate-200 text-slate-700' :
+                'bg-rose-100 text-rose-700';
+
+        const cleanPhone = c.cliente_whatsapp.replace(/\D/g, '');
+        const waPhone = cleanPhone.length === 10 ? `52${cleanPhone}` : cleanPhone;
+        const bizName = negocioCache ? negocioCache.nombre : 'Datey';
+        const bookingLink = negocioCache ? `${window.location.origin}/?negocio=${encodeURIComponent(negocioCache.slug)}` : window.location.origin;
+
+        const rawWaMessage = c.estado === 'Cancelada'
+          ? `Hola *${c.cliente_nombre}*, te escribimos de *${bizName}*. 😔\n\nLamentamos mucho informarte que, debido a un imprevisto en nuestra agenda, tuvimos que cancelar tu cita (Folio *#${c.folio}*) del día *${c.fecha}* a las *${c.hora_inicio} hrs* (${c.servicio_nombre}).\n\nTe ofrecemos una sincera disculpa por los inconvenientes. Si deseas reagendar en otro horario disponible, puedes hacerlo aquí:\n${bookingLink}\n\n¡Muchas gracias por tu comprensión!`
+          : `Hola ${c.cliente_nombre}, te recordamos tu cita en *${bizName}* (${c.fecha}) a las *${c.hora_inicio} hrs* para *${c.servicio_nombre}*. ¡Te esperamos!`;
+
+        const waText = encodeURIComponent(rawWaMessage);
+
+        return `
+          <tr class="hover:bg-slate-50/80">
+            <td class="py-3.5 px-4">
+              <p class="font-extrabold text-indigo-950">${c.hora_inicio} - ${c.hora_fin}</p>
+              <p class="text-[11px] text-slate-400">${c.folio}</p>
+            </td>
+            <td class="py-3.5 px-4">
+              <p class="font-bold text-slate-900">${c.cliente_nombre}</p>
+              <p class="text-[11px] text-slate-500">${c.cliente_whatsapp}</p>
+            </td>
+            <td class="py-3.5 px-4">
+              <p class="font-semibold text-slate-800">${c.servicio_nombre}</p>
+              <p class="text-[11px] text-emerald-700 font-bold">$${Number(c.servicio_precio).toFixed(2)} MXN</p>
+            </td>
+            <td class="py-3.5 px-4">
+              <span class="px-2.5 py-1 rounded-full text-[11px] font-bold ${badgeClass}">${c.estado}</span>
+            </td>
+            <td class="py-3.5 px-4 text-right space-x-1 whitespace-nowrap">
+              <a href="https://wa.me/${waPhone}?text=${waText}" target="_blank"
+                 class="inline-block px-2.5 py-1 rounded-lg ${c.estado === 'Cancelada' ? 'bg-amber-600 hover:bg-amber-700' : 'bg-emerald-600 hover:bg-emerald-700'} text-white font-bold text-[11px]">
+                ${c.estado === 'Cancelada' ? 'WhatsApp Disculpa' : 'WhatsApp'}
+              </a>
+              ${c.estado !== 'Atendida' && c.estado !== 'Cancelada' ? `
+                <button onclick="updateCitaStatus(${c.id}, 'Atendida')" class="px-2.5 py-1 rounded-lg bg-indigo-900 text-white font-bold text-[11px]">
+                  Atendida
+                </button>
+                <button onclick="cancelarCitaConDisculpa(${c.id}, '${c.cliente_nombre.replace(/'/g, "\\'")}')" class="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-600 border border-rose-200 font-bold text-[11px]">
+                  Cancelar
+                </button>
+              ` : ''}
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function updateCitaStatus(id, estado) {
+      const res = await apiFetch(`/api/admin/citas/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ estado })
+      });
+      const data = await res.json();
+      if (data.whatsapp_notificacion) {
+        showBotToast(
+          `Chatbot WhatsApp: Aviso enviado a ${data.whatsapp_notificacion.telefono_destino}`,
+          data.whatsapp_notificacion.mensaje
+        );
+      }
+      await loadCitas();
+    }
+
+    async function cancelarCitaConDisculpa(id, clienteNombre) {
+      const ok = confirm(`¿Deseas cancelar la cita de ${clienteNombre}?\n\nEl Chatbot de WhatsApp enviará automáticamente un mensaje de disculpa al cliente con el enlace para reagendar.`);
+      if (!ok) return;
+      await updateCitaStatus(id, 'Cancelada');
+    }
+
+    let waPollTimer = null;
+
+    async function refreshWhatsappStatus(triggerInit = false) {
+      const endpoint = triggerInit ? '/api/admin/whatsapp/init' : '/api/admin/whatsapp/status';
+      const res = await apiFetch(endpoint, { method: triggerInit ? 'POST' : 'GET' });
+      const data = await res.json();
+
+      const pill = document.getElementById('wa-status-pill');
+      const desc = document.getElementById('wa-status-desc');
+      const qrBox = document.getElementById('wa-qr-box');
+      const qrImg = document.getElementById('wa-qr-img');
+
+      if (data.status === 'connected') {
+        if (waPollTimer) { clearInterval(waPollTimer); waPollTimer = null; }
+        pill.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800';
+        pill.textContent = `Conectado (${data.connectedPhone || 'WA Web'})`;
+        desc.textContent = 'Tu número de WhatsApp está vinculado. Todos los mensajes de confirmación y disculpa se envían directamente en tiempo real.';
+        qrBox.classList.add('hidden');
+      } else if (data.status === 'qr_ready' && data.qrDataUrl) {
+        pill.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800';
+        pill.textContent = 'Esperando Escaneo QR';
+        desc.textContent = 'Escanea el siguiente código QR con el WhatsApp de tu barbería para activar el envío en tiempo real.';
+        qrImg.src = data.qrDataUrl;
+        qrBox.classList.remove('hidden');
+        if (!waPollTimer) {
+          waPollTimer = setInterval(() => refreshWhatsappStatus(false), 3000);
+        }
+      } else if (data.status === 'initializing') {
+        pill.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-sky-100 text-sky-800';
+        pill.textContent = 'Iniciando WhatsApp Web...';
+        desc.textContent = 'Abriendo sesión segura en segundo plano. El código QR aparecerá aquí en unos segundos...';
+        qrBox.classList.add('hidden');
+        if (!waPollTimer) {
+          waPollTimer = setInterval(() => refreshWhatsappStatus(false), 2500);
+        }
+      } else {
+        if (waPollTimer) { clearInterval(waPollTimer); waPollTimer = null; }
+        pill.className = 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-100 text-indigo-800';
+        pill.textContent = 'Cola Automática Activa';
+        desc.textContent = data.lastError
+          ? `Modo cola local activo (${data.lastError}).`
+          : 'El chatbot registra y despacha automáticamente cada confirmación y mensaje de disculpa.';
+        qrBox.classList.add('hidden');
+      }
+    }
+
+    async function loadWhatsappMessages() {
+      const res = await apiFetch('/api/admin/whatsapp/mensajes');
+      const msgs = await res.json();
+      const container = document.getElementById('wa-messages-list');
+
+      if (msgs.length === 0) {
+        container.innerHTML = '<p class="text-slate-400 text-center py-6">Aún no se han enviado mensajes automáticos en este local.</p>';
+        return;
+      }
+
+      container.innerHTML = msgs.map(m => {
+        const isCancel = m.tipo === 'cancelacion_admin';
+        const badgeStyle = isCancel
+          ? 'bg-rose-100 text-rose-800 border-rose-200'
+          : 'bg-emerald-100 text-emerald-800 border-emerald-200';
+        const label = isCancel ? 'Disculpa por Cancelación (Admin)' : 'Confirmación Automática de Cita';
+
+        return `
+          <div class="p-4 rounded-2xl border ${isCancel ? 'bg-rose-50/40 border-rose-200' : 'bg-slate-50 border-slate-200'} space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border ${badgeStyle}">
+                  ${label}
+                </span>
+                <span class="font-bold text-slate-900">${m.cliente_nombre}</span>
+                <span class="text-slate-500">(${m.telefono_destino})</span>
+              </div>
+              <span class="text-[11px] text-slate-400">${m.creado_en} · <strong class="text-slate-600">${m.estado_envio}</strong></span>
+            </div>
+            <p class="text-slate-700 whitespace-pre-line bg-white p-3 rounded-xl border border-slate-200/80 leading-relaxed">${m.mensaje}</p>
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function loadServicios() {
+      const res = await apiFetch('/api/admin/servicios');
+      serviciosCache = await res.json();
+
+      const manSelect = document.getElementById('man-servicio');
+      manSelect.innerHTML = serviciosCache.filter(s => s.activo).map(s =>
+        `<option value="${s.id}">${s.nombre} ($${s.precio} · ${s.duracion_min} min)</option>`
+      ).join('');
+
+      const list = document.getElementById('admin-services-list');
+      if (serviciosCache.length === 0) {
+        list.innerHTML = '<p class="py-6 text-center text-slate-400">Aún no tienes servicios registrados.</p>';
+        return;
+      }
+
+      list.innerHTML = serviciosCache.map(s => `
+        <div class="py-3.5 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <div class="flex items-center gap-2">
+              <p class="font-bold text-slate-900">${s.nombre}</p>
+              <span class="px-2 py-0.5 rounded text-[10px] font-bold ${s.activo ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'}">
+                ${s.activo ? 'Activo' : 'Oculto'}
+              </span>
+            </div>
+            <p class="text-slate-500 mt-0.5">${s.descripcion || 'Sin descripción'} · Duración: ${s.duracion_min} min</p>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <span class="font-extrabold text-emerald-700 text-sm mr-2">$${Number(s.precio).toFixed(2)}</span>
+            <button type="button" onclick="prepararEdicionServicio(${s.id})" class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold">
+              Editar
+            </button>
+            <button type="button" onclick="toggleService(${s.id}, ${s.activo ? 0 : 1})" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 font-semibold">
+              ${s.activo ? 'Pausar' : 'Activar'}
+            </button>
+            <button type="button" onclick="deleteService(${s.id})" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 font-semibold">
+              Eliminar
+            </button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function prepararEdicionServicio(id) {
+      const srv = serviciosCache.find(s => s.id === id);
+      if (!srv) return;
+
+      document.getElementById('srv-edit-id').value = srv.id;
+      document.getElementById('srv-nombre').value = srv.nombre;
+      document.getElementById('srv-desc').value = srv.descripcion || '';
+      document.getElementById('srv-precio').value = srv.precio;
+      document.getElementById('srv-duracion').value = srv.duracion_min;
+
+      document.getElementById('srv-form-title').textContent = `Editando: ${srv.nombre}`;
+      document.getElementById('srv-submit-btn').textContent = 'Guardar Cambios';
+      document.getElementById('srv-cancel-edit').classList.remove('hidden');
+      document.getElementById('srv-nombre').focus();
+    }
+
+    function cancelarEdicionServicio() {
+      document.getElementById('service-form').reset();
+      document.getElementById('srv-edit-id').value = '';
+      document.getElementById('srv-form-title').textContent = 'Registrar Nuevo Servicio';
+      document.getElementById('srv-submit-btn').textContent = '+ Guardar Servicio';
+      document.getElementById('srv-cancel-edit').classList.add('hidden');
+    }
+
+    document.getElementById('service-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const editId = document.getElementById('srv-edit-id').value;
+      const payload = {
+        nombre: document.getElementById('srv-nombre').value.trim(),
+        descripcion: document.getElementById('srv-desc').value.trim(),
+        precio: document.getElementById('srv-precio').value,
+        duracion_min: document.getElementById('srv-duracion').value
+      };
+
+      const url = editId ? `/api/admin/servicios/${editId}` : '/api/admin/servicios';
+      const method = editId ? 'PUT' : 'POST';
+
+      const res = await apiFetch(url, {
+        method,
+        body: JSON.stringify(payload)
+      });
+
+      if (!res.ok) {
+        const err = await res.json();
+        alert(err.error || 'No se pudo guardar el servicio.');
+        return;
+      }
+
+      cancelarEdicionServicio();
+      await loadServicios();
+    });
+
+    async function toggleService(id, activo) {
+      await apiFetch(`/api/admin/servicios/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ activo })
+      });
+      await loadServicios();
+    }
+
+    async function deleteService(id) {
+      const res = await apiFetch(`/api/admin/servicios/${id}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (data.message && data.message.includes('desactivado')) {
+        alert(data.message);
+      }
+      await loadServicios();
+    }
+
+
+    async function loadHorarios() {
+      const res = await apiFetch('/api/admin/horarios');
+      horariosCache = await res.json();
+      const list = document.getElementById('weekly-schedule-list');
+      list.innerHTML = horariosCache.map((h, idx) => `
+        <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+          <label class="flex items-center gap-2 font-bold text-slate-800 w-28">
+            <input type="checkbox" id="hr-act-${idx}" ${h.activo ? 'checked' : ''} class="rounded text-indigo-600" />
+            <span>${h.nombre_dia}</span>
+          </label>
+          <div class="flex items-center gap-1.5">
+            <input type="time" id="hr-ini-${idx}" value="${h.hora_apertura}" class="px-2 py-1 rounded border border-slate-300 bg-white" />
+            <span>a</span>
+            <input type="time" id="hr-fin-${idx}" value="${h.hora_cierre}" class="px-2 py-1 rounded border border-slate-300 bg-white" />
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function saveWeeklySchedule() {
+      const updated = horariosCache.map((h, idx) => ({
+        id: h.id,
+        activo: document.getElementById(`hr-act-${idx}`).checked,
+        hora_apertura: document.getElementById(`hr-ini-${idx}`).value,
+        hora_cierre: document.getElementById(`hr-fin-${idx}`).value
+      }));
+      await apiFetch('/api/admin/horarios', {
+        method: 'PUT',
+        body: JSON.stringify({ horarios: updated })
+      });
+      alert('Horarios semanales guardados correctamente.');
+    }
+
+    async function loadBloqueos() {
+      const res = await apiFetch('/api/admin/bloqueos');
+      const blocks = await res.json();
+      const list = document.getElementById('blocks-list');
+      if (blocks.length === 0) {
+        list.innerHTML = '<p class="text-slate-400 text-center py-3">No hay horarios bloqueados.</p>';
+        return;
+      }
+      list.innerHTML = blocks.map(b => `
+        <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between">
+          <div>
+            <p class="font-bold text-amber-950">${b.fecha} · ${b.hora_inicio} - ${b.hora_fin}</p>
+            <p class="text-amber-800 text-[11px]">Motivo: ${b.motivo}</p>
+          </div>
+          <button onclick="deleteBlock(${b.id})" class="text-rose-600 font-bold hover:underline">Eliminar</button>
+        </div>
+      `).join('');
+    }
+
+    document.getElementById('block-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const res = await apiFetch('/api/admin/bloqueos', {
+        method: 'POST',
+        body: JSON.stringify({
+          fecha: document.getElementById('blk-fecha').value,
+          hora_inicio: document.getElementById('blk-inicio').value,
+          hora_fin: document.getElementById('blk-fin').value,
+          motivo: document.getElementById('blk-motivo').value
+        })
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        alert(err.error);
+        return;
+      }
+      document.getElementById('blk-motivo').value = '';
+      await loadBloqueos();
+    });
+
+    async function deleteBlock(id) {
+      await apiFetch(`/api/admin/bloqueos/${id}`, { method: 'DELETE' });
+      await loadBloqueos();
+    }
+
+    let clientesCache = [];
+    let clientesFiltradosActual = [];
+
+    async function loadClientes() {
+      const res = await apiFetch('/api/admin/clientes');
+      clientesCache = await res.json();
+      filtrarYRenderizarClientes();
+    }
+
+    function filtrarYRenderizarClientes() {
+      const tbody = document.getElementById('clientes-tbody');
+      const badge = document.getElementById('clientes-count-badge');
+      const query = (document.getElementById('clientes-search')?.value || '').toLowerCase().trim();
+      const filtro = document.getElementById('clientes-filter')?.value || 'todos';
+      const nombreLocal = document.getElementById('qr-biz-title')?.textContent || 'nuestra barbería';
+
+      let lista = [...clientesCache];
+
+      if (query) {
+        lista = lista.filter(c =>
+          (c.cliente_nombre || '').toLowerCase().includes(query) ||
+          (c.cliente_whatsapp || '').includes(query)
+        );
+      }
+
+      if (filtro === 'frecuentes') {
+        lista = lista.filter(c => Number(c.total_citas) >= 3);
+      } else if (filtro === 'mayor-gasto') {
+        lista.sort((a, b) => Number(b.gasto_total) - Number(a.gasto_total));
+      } else if (filtro === 'recientes') {
+        lista.sort((a, b) => (b.ultima_visita || '').localeCompare(a.ultima_visita || ''));
+      }
+
+      clientesFiltradosActual = lista;
+      if (badge) badge.textContent = `${lista.length} ${lista.length === 1 ? 'cliente' : 'clientes'}`;
+
+      if (lista.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" class="py-8 text-center text-slate-400">No se encontraron clientes con ese criterio.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = lista.map(c => {
+        const telLimpio = (c.cliente_whatsapp || '').replace(/\D/g, '');
+        const telWa = telLimpio.length === 10 ? `52${telLimpio}` : telLimpio;
+        const msgWa = encodeURIComponent(`Hola ${c.cliente_nombre}, te saludamos de ${nombreLocal}. ¿Te gustaría agendar tu próxima cita?`);
+
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="py-3 px-4 font-bold text-slate-900">${c.cliente_nombre}</td>
+            <td class="py-3 px-4 text-slate-600 font-mono">${c.cliente_whatsapp}</td>
+            <td class="py-3 px-4 font-semibold">${c.total_citas} citas</td>
+            <td class="py-3 px-4 text-slate-500">${c.ultima_visita}</td>
+            <td class="py-3 px-4 text-right font-extrabold text-emerald-700">$${Number(c.gasto_total).toFixed(2)} MXN</td>
+            <td class="py-3 px-4">
+              <div class="flex items-center justify-center gap-1.5">
+                <a href="https://wa.me/${telWa}?text=${msgWa}" target="_blank" rel="noopener"
+                  title="Enviar WhatsApp"
+                  class="px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold text-[11px] transition flex items-center gap-1">
+                  💬 WhatsApp
+                </a>
+                <a href="tel:${telLimpio}"
+                  title="Llamar por teléfono"
+                  class="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold text-[11px] transition flex items-center gap-1">
+                  📞 Llamar
+                </a>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function aplicarEstilosExcel(ws, numCols, numRows, opciones = {}) {
+      const { headerRow = 3, currencyCols = [], centerCols = [], totalRow = null } = opciones;
+
+      const borderThin = {
+        top: { style: 'thin', color: { rgb: 'CBD5E1' } },
+        bottom: { style: 'thin', color: { rgb: 'CBD5E1' } },
+        left: { style: 'thin', color: { rgb: 'CBD5E1' } },
+        right: { style: 'thin', color: { rgb: 'CBD5E1' } }
+      };
+
+      if (ws['A1']) {
+        ws['A1'].s = {
+          font: { name: 'Calibri', sz: 15, bold: true, color: { rgb: 'FFFFFF' } },
+          fill: { fgColor: { rgb: '0F172A' } },
+          alignment: { vertical: 'center', horizontal: 'left' }
+        };
+      }
+      if (ws['A2']) {
+        ws['A2'].s = {
+          font: { name: 'Calibri', sz: 10, italic: true, color: { rgb: 'A7F3D0' } },
+          fill: { fgColor: { rgb: '1E293B' } },
+          alignment: { vertical: 'center', horizontal: 'left' }
+        };
+      }
+
+      for (let c = 1; c < numCols; c++) {
+        const colLetter = XLSX.utils.encode_col(c);
+        if (!ws[`${colLetter}1`]) ws[`${colLetter}1`] = { t: 's', v: '' };
+        ws[`${colLetter}1`].s = { fill: { fgColor: { rgb: '0F172A' } } };
+        if (!ws[`${colLetter}2`]) ws[`${colLetter}2`] = { t: 's', v: '' };
+        ws[`${colLetter}2`].s = { fill: { fgColor: { rgb: '1E293B' } } };
+      }
+
+      for (let c = 0; c < numCols; c++) {
+        const cellRef = XLSX.utils.encode_cell({ r: headerRow, c });
+        if (ws[cellRef]) {
+          ws[cellRef].s = {
+            font: { name: 'Calibri', sz: 11, bold: true, color: { rgb: 'FFFFFF' } },
+            fill: { fgColor: { rgb: '1E1B4B' } },
+            alignment: { vertical: 'center', horizontal: centerCols.includes(c) ? 'center' : (currencyCols.includes(c) ? 'right' : 'left') },
+            border: borderThin
+          };
+        }
+      }
+
+      for (let r = headerRow + 1; r < numRows; r++) {
+        const esTotal = totalRow !== null && r === totalRow;
+        const bgHex = esTotal ? 'D1FAE5' : (r % 2 === 0 ? 'F8FAFC' : 'FFFFFF');
+
+        for (let c = 0; c < numCols; c++) {
+          const cellRef = XLSX.utils.encode_cell({ r, c });
+          if (!ws[cellRef]) ws[cellRef] = { t: 's', v: '' };
+
+          const esMoneda = currencyCols.includes(c);
+          const esCentro = centerCols.includes(c);
+
+          ws[cellRef].s = {
+            font: {
+              name: 'Calibri',
+              sz: 11,
+              bold: esTotal || esMoneda,
+              color: { rgb: esTotal ? '065F46' : (esMoneda ? '047857' : '1E293B') }
+            },
+            fill: { fgColor: { rgb: bgHex } },
+            alignment: {
+              vertical: 'center',
+              horizontal: esCentro ? 'center' : (esMoneda ? 'right' : 'left')
+            },
+            border: borderThin
+          };
+
+          if (esMoneda && typeof ws[cellRef].v === 'number') {
+            ws[cellRef].z = '$#,##0.00';
+          }
+        }
+      }
+
+      ws['!merges'] = [
+        { s: { r: 0, c: 0 }, e: { r: 0, c: numCols - 1 } },
+        { s: { r: 1, c: 0 }, e: { r: 1, c: numCols - 1 } }
+      ];
+      ws['!rows'] = [{ hpt: 28 }, { hpt: 20 }, { hpt: 10 }, { hpt: 24 }];
+    }
+
+    function descargarClientesExcel() {
+      const datos = clientesFiltradosActual.length > 0 ? clientesFiltradosActual : clientesCache;
+      if (!datos || datos.length === 0) {
+        alert('No hay clientes para exportar.');
+        return;
+      }
+
+      const bizName = document.getElementById('qr-biz-title')?.textContent || 'Mi Barbería';
+      const fechaHoy = getTodayLocalISO();
+      const totalCitasGlobal = datos.reduce((acc, c) => acc + Number(c.total_citas || 0), 0);
+      const totalGastoGlobal = datos.reduce((acc, c) => acc + Number(c.gasto_total || 0), 0);
+
+      const matriz = [
+        [`DATEY! — DIRECTORIO DE CLIENTES (${bizName.toUpperCase()})`],
+        [`Generado el ${fechaHoy} · Total de clientes exportados: ${datos.length}`],
+        [],
+        ['Cliente', 'WhatsApp', 'Total Citas', 'Última Visita', 'Consumo Acumulado (MXN)'],
+        ...datos.map(c => [
+          c.cliente_nombre || '',
+          c.cliente_whatsapp || '',
+          Number(c.total_citas || 0),
+          c.ultima_visita || '',
+          Number(c.gasto_total || 0)
+        ]),
+        ['TOTAL GENERAL', '', totalCitasGlobal, '', totalGastoGlobal]
+      ];
+
+      const ws = XLSX.utils.aoa_to_sheet(matriz);
+      ws['!cols'] = [{ wch: 28 }, { wch: 18 }, { wch: 15 }, { wch: 18 }, { wch: 26 }];
+
+      aplicarEstilosExcel(ws, 5, matriz.length, {
+        headerRow: 3,
+        centerCols: [1, 2, 3],
+        currencyCols: [4],
+        totalRow: matriz.length - 1
+      });
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Clientes Frecuentes');
+      XLSX.writeFile(wb, `Directorio_Clientes_${bizName.replace(/\s+/g, '_')}_${fechaHoy}.xlsx`);
+    }
+
+    function descargarReporteFinancieroCSV() {
+      const { kpis, servicios } = reportesResumenActual;
+      const periodo = document.getElementById('report-period-filter')?.value || 'todo';
+      const bizName = document.getElementById('qr-biz-title')?.textContent || 'Mi Barbería';
+      const fechaHoy = getTodayLocalISO();
+
+      const matrizResumen = [
+        [`DATEY! — CORTE FINANCIERO Y OPERATIVO (${bizName.toUpperCase()})`],
+        [`Periodo filtrado: ${periodo.toUpperCase()} · Fecha de emisión: ${fechaHoy}`],
+        [],
+        ['Indicador Operativo / Financiero', 'Resultado'],
+        ['Citas Totales en Periodo', kpis.totalCitas || 0],
+        ['Citas Atendidas', kpis.atendidas || 0],
+        ['Citas Confirmadas / Pendientes', kpis.confirmadas || 0],
+        ['Citas Canceladas', kpis.canceladas || 0],
+        ['Ticket Promedio por Cliente', Number((kpis.ticketPromedio || 0).toFixed(2))],
+        ['INGRESOS NETOS TOTALES', Number((kpis.ingresoTotal || 0).toFixed(2))]
+      ];
+
+      const wsResumen = XLSX.utils.aoa_to_sheet(matrizResumen);
+      wsResumen['!cols'] = [{ wch: 36 }, { wch: 22 }];
+      aplicarEstilosExcel(wsResumen, 2, matrizResumen.length, {
+        headerRow: 3,
+        currencyCols: [1],
+        totalRow: matrizResumen.length - 1
+      });
+      ['B5', 'B6', 'B7', 'B8'].forEach(ref => {
+        if (wsResumen[ref]) {
+          wsResumen[ref].z = '#,##0';
+          wsResumen[ref].s.alignment.horizontal = 'center';
+        }
+      });
+
+      const totalCitasSrv = servicios.reduce((acc, s) => acc + Number(s.cantidad_citas || 0), 0);
+      const totalIngresosSrv = servicios.reduce((acc, s) => acc + Number(s.ingresos || 0), 0);
+
+      const matrizServicios = [
+        [`DATEY! — DESGLOSE DE INGRESOS POR SERVICIO (${bizName.toUpperCase()})`],
+        [`Periodo: ${periodo.toUpperCase()} · Emitido: ${fechaHoy}`],
+        [],
+        ['Servicio del Catálogo', 'Citas Efectivas', 'Participación (%)', 'Ingresos Generados (MXN)'],
+        ...servicios.map(s => {
+          const pct = totalIngresosSrv > 0 ? Math.round((Number(s.ingresos || 0) / totalIngresosSrv) * 100) : 0;
+          return [s.servicio, Number(s.cantidad_citas || 0), `${pct}%`, Number(s.ingresos || 0)];
+        }),
+        ['TOTAL CONSOLIDADO', totalCitasSrv, '100%', totalIngresosSrv]
+      ];
+
+      const wsServicios = XLSX.utils.aoa_to_sheet(matrizServicios);
+      wsServicios['!cols'] = [{ wch: 32 }, { wch: 18 }, { wch: 18 }, { wch: 26 }];
+      aplicarEstilosExcel(wsServicios, 4, matrizServicios.length, {
+        headerRow: 3,
+        centerCols: [1, 2],
+        currencyCols: [3],
+        totalRow: matrizServicios.length - 1
+      });
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, wsResumen, 'Resumen Ejecutivo');
+      XLSX.utils.book_append_sheet(wb, wsServicios, 'Ingresos por Servicio');
+      XLSX.writeFile(wb, `Reporte_Financiero_${bizName.replace(/\s+/g, '_')}_${fechaHoy}.xlsx`);
+    }
+
+    let reportesCitasCache = [];
+    let reportesResumenActual = { kpis: {}, servicios: [] };
+
+    async function loadReportes() {
+      const resCitas = await apiFetch('/api/admin/citas');
+      const dataCitas = await resCitas.json();
+      reportesCitasCache = Array.isArray(dataCitas) ? dataCitas : [];
+      renderizarReportesFiltrados();
+    }
+
+    function renderizarReportesFiltrados() {
+      const periodo = document.getElementById('report-period-filter')?.value || 'todo';
+      const hoyISO = getTodayLocalISO();
+      const ahora = new Date();
+
+      const citasFiltradas = reportesCitasCache.filter(c => {
+        if (periodo === 'todo') return true;
+        if (periodo === 'hoy') return c.fecha === hoyISO;
+        if (periodo === 'mes') return (c.fecha || '').slice(0, 7) === hoyISO.slice(0, 7);
+        if (periodo === 'semana') {
+          const fechaCita = new Date(`${c.fecha}T00:00:00`);
+          const diffDias = (ahora - fechaCita) / (1000 * 60 * 60 * 24);
+          return diffDias >= -7 && diffDias <= 7;
+        }
+        return true;
+      });
+
+      const totalCitas = citasFiltradas.length;
+      const atendidas = citasFiltradas.filter(c => c.estado === 'Atendida').length;
+      const confirmadas = citasFiltradas.filter(c => c.estado === 'Confirmada' || c.estado === 'Pendiente').length;
+      const canceladas = citasFiltradas.filter(c => c.estado === 'Cancelada').length;
+
+      const citasValidas = citasFiltradas.filter(c => c.estado !== 'Cancelada');
+      const ingresoTotal = citasValidas.reduce((acc, c) => acc + Number(c.servicio_precio || 0), 0);
+      const perdidaCanceladas = citasFiltradas
+        .filter(c => c.estado === 'Cancelada')
+        .reduce((acc, c) => acc + Number(c.servicio_precio || 0), 0);
+
+      const ticketPromedio = citasValidas.length > 0 ? (ingresoTotal / citasValidas.length) : 0;
+
+      document.getElementById('report-ticket-badge').textContent =
+        `Ticket promedio: $${ticketPromedio.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} MXN`;
+
+      document.getElementById('report-kpis').innerHTML = `
+        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+          <p class="text-[11px] font-bold text-slate-400 uppercase">Citas en Periodo</p>
+          <p class="text-2xl font-extrabold text-slate-900 mt-1">${totalCitas}</p>
+        </div>
+        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+          <p class="text-[11px] font-bold text-emerald-600 uppercase">Atendidas</p>
+          <p class="text-2xl font-extrabold text-emerald-700 mt-1">${atendidas}</p>
+        </div>
+        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+          <p class="text-[11px] font-bold text-indigo-600 uppercase">Activas / Pend.</p>
+          <p class="text-2xl font-extrabold text-indigo-900 mt-1">${confirmadas}</p>
+        </div>
+        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+          <p class="text-[11px] font-bold text-rose-600 uppercase">Canceladas</p>
+          <p class="text-2xl font-extrabold text-rose-600 mt-1">${canceladas}</p>
+          <p class="text-[10px] text-rose-500 mt-0.5">-$${perdidaCanceladas.toLocaleString('es-MX')} no percibidos</p>
+        </div>
+        <div class="bg-white p-4 rounded-2xl border border-emerald-200 bg-emerald-50/30 shadow-sm col-span-2 lg:col-span-1">
+          <p class="text-[11px] font-bold text-emerald-700 uppercase">Ingresos Netos</p>
+          <p class="text-2xl font-extrabold text-emerald-700 mt-1">$${ingresoTotal.toLocaleString('es-MX')}</p>
+          <p class="text-[10px] text-emerald-700/80 mt-0.5">${citasValidas.length} citas efectivas</p>
+        </div>
+      `;
+
+      const mapaServicios = {};
+      serviciosCache.forEach(s => {
+        mapaServicios[s.nombre] = { servicio: s.nombre, cantidad_citas: 0, ingresos: 0 };
+      });
+
+      citasValidas.forEach(c => {
+        const nombreSrv = c.servicio_nombre || 'Otro servicio';
+        if (!mapaServicios[nombreSrv]) {
+          mapaServicios[nombreSrv] = { servicio: nombreSrv, cantidad_citas: 0, ingresos: 0 };
+        }
+        mapaServicios[nombreSrv].cantidad_citas += 1;
+        mapaServicios[nombreSrv].ingresos += Number(c.servicio_precio || 0);
+      });
+
+      const listaServicios = Object.values(mapaServicios).sort((a, b) => b.ingresos - a.ingresos);
+      reportesResumenActual = {
+        kpis: { totalCitas, atendidas, confirmadas, canceladas, ingresoTotal, ticketPromedio },
+        servicios: listaServicios
+      };
+
+      if (listaServicios.length === 0) {
+        document.getElementById('report-services').innerHTML =
+          '<p class="text-slate-400 text-center py-6">No hay servicios ni ingresos registrados en este periodo.</p>';
+        return;
+      }
+
+      document.getElementById('report-services').innerHTML = listaServicios.map(r => {
+        const porcentaje = ingresoTotal > 0 ? Math.round((r.ingresos / ingresoTotal) * 100) : 0;
+        return `
+          <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+            <div class="flex items-center justify-between">
+              <div>
+                <p class="font-bold text-slate-900">${r.servicio}</p>
+                <p class="text-slate-500 text-[11px]">${r.cantidad_citas} reservaciones efectivas · ${porcentaje}% del ingreso</p>
+              </div>
+              <span class="font-extrabold text-emerald-700 text-sm">$${Number(r.ingresos).toFixed(2)} MXN</span>
+            </div>
+            <div class="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
+              <div class="h-full bg-emerald-600 rounded-full transition-all" style="width: ${porcentaje}%"></div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function openManualModal() {
+      document.getElementById('manual-modal').classList.remove('hidden');
+    }
+
+    function closeManualModal() {
+      document.getElementById('manual-modal').classList.add('hidden');
+    }
+
+    document.getElementById('manual-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById('man-error');
+      errEl.classList.add('hidden');
+
+      const res = await apiFetch('/api/admin/citas', {
+        method: 'POST',
+        body: JSON.stringify({
+          servicio_id: document.getElementById('man-servicio').value,
+          fecha: document.getElementById('man-fecha').value,
+          hora_inicio: document.getElementById('man-hora').value,
+          cliente_nombre: document.getElementById('man-cliente').value,
+          cliente_whatsapp: document.getElementById('man-whatsapp').value,
+          notas: 'Agendada manualmente desde panel'
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        errEl.textContent = data.error;
+        errEl.classList.remove('hidden');
+        return;
+      }
+      closeManualModal();
+      document.getElementById('manual-form').reset();
+      if (data.whatsapp_notificacion) {
+        showBotToast(
+          `Chatbot WhatsApp: Confirmación enviada a ${data.whatsapp_notificacion.telefono_destino}`,
+          data.whatsapp_notificacion.mensaje
+        );
+      }
+      await loadCitas();
+    });
+
+    function renderFotosAdmin(fotosRaw) {
+      let fotos = [];
+      try { fotos = Array.isArray(fotosRaw) ? fotosRaw : JSON.parse(fotosRaw || '[]'); } catch (e) { fotos = []; }
+
+      const countEl = document.getElementById('prof-fotos-count');
+      const grid = document.getElementById('prof-fotos-grid');
+      if (countEl) countEl.textContent = `${fotos.length} / 4 fotos`;
+      if (!grid) return;
+
+      if (fotos.length === 0) {
+        grid.innerHTML = '<p class="col-span-4 text-[11px] text-slate-400 text-center py-2">Aún no has subido fotos de tu local.</p>';
+        return;
+      }
+
+      grid.innerHTML = fotos.map(url => `
+        <div class="relative group rounded-xl overflow-hidden border border-slate-200 aspect-video bg-slate-100">
+          <img src="${url}" alt="Foto del local" class="w-full h-full object-cover" />
+          <button type="button" onclick="eliminarFotoLocal('${url}')"
+            title="Eliminar foto"
+            class="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-rose-600 text-white text-xs font-bold shadow opacity-90 hover:opacity-100">
+            ✕
+          </button>
+        </div>
+      `).join('');
+    }
+
+    async function subirFotosLocal(fileList) {
+      if (!fileList || fileList.length === 0) return;
+      const files = Array.from(fileList).slice(0, 4);
+
+      const toBase64 = (file) => new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.readAsDataURL(file);
+      });
+
+      const imagenes = await Promise.all(files.map(toBase64));
+      const res = await apiFetch('/api/admin/negocio/fotos', {
+        method: 'POST',
+        body: JSON.stringify({ imagenes })
+      });
+      const data = await res.json();
+      document.getElementById('prof-fotos-input').value = '';
+      if (res.ok && data.fotos) {
+        renderFotosAdmin(data.fotos);
+      } else {
+        alert(data.error || 'No se pudieron subir las fotos.');
+      }
+    }
+
+    async function eliminarFotoLocal(url) {
+      if (!confirm('¿Eliminar esta foto de tu galería pública?')) return;
+      const res = await apiFetch('/api/admin/negocio/fotos', {
+        method: 'DELETE',
+        body: JSON.stringify({ url })
+      });
+      const data = await res.json();
+      if (res.ok && data.fotos) {
+        renderFotosAdmin(data.fotos);
+      }
+    }
+
+    initAdmin();
+  </script>
+</body>
+
+</html>
