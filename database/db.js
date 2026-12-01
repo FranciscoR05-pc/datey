@@ -3,8 +3,6 @@ const path = require('path');
 const crypto = require('crypto');
 const initSqlJs = require('sql.js');
 
-// En Render usarás DB_PATH=/var/data/datey_multibarberia.sqlite (disco persistente)
-// En local seguirá usando la carpeta actual por defecto
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'datey_multibarberia.sqlite');
 const SCHEMA_PATH = path.join(__dirname, 'schema.sql');
 
@@ -13,12 +11,6 @@ const dbDir = path.dirname(DB_PATH);
 if (!fs.existsSync(dbDir)) {
   fs.mkdirSync(dbDir, { recursive: true });
 }
-
-const crypto = require('crypto');
-const initSqlJs = require('sql.js');
-
-const DB_PATH = path.join(__dirname, 'datey_multibarberia.sqlite');
-const SCHEMA_PATH = path.join(__dirname, 'schema.sql');
 
 let dbInstance = null;
 
