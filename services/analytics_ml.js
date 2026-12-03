@@ -38,10 +38,9 @@ async function obtenerDatasetSucursal(negocioId) {
     }
     if (r.folio) foliosVistos.add(r.folio);
 
-    // Imputación / saneamiento de valores nulos o fuera de rango
     let precio = Number(r.servicio_precio);
     if (isNaN(precio) || precio < 0 || precio > 5000) {
-      precio = 180; // Mediana operativa por defecto
+      precio = 180;
       anomaliasCorregidas++;
     }
 
@@ -185,7 +184,7 @@ function calcularCienciaDeDatos(dataset) {
 }
 
 // ============================================================================
-// 3. APRENDIZAJE SUPERVISADO: REGRESIÓN LOGÍSTICA, REGULARIZACIÓN L2,
+// 3. APRENDIZAJE SUPERVISADO: PARTICIÓN ESTRATIFICADA, REGRESIÓN LOGÍSTICA L2,
 //    DIAGNÓSTICO SUBAJUSTE VS. SOBREAJUSTE Y GRID SEARCH DE HIPERPARÁMETROS
 // ============================================================================
 function calcularEstadisticasZScore(matrizX) {
@@ -194,7 +193,7 @@ function calcularEstadisticasZScore(matrizX) {
   const medias = new Array(cols).fill(0);
   const stds = new Array(cols).fill(1);
 
-  for (let j = 1; j < cols; j++) { // j=0 es el bias (1)
+  for (let j = 1; j < cols; j++) {
     const sum = matrizX.reduce((acc, row) => acc + row[j], 0);
     medias[j] = sum / matrizX.length;
     const varSum = matrizX.reduce((acc, row) => acc + Math.pow(row[j] - medias[j], 2), 0);
@@ -208,7 +207,42 @@ function aplicarZScore(x, stats) {
   return x.map((val, j) => (j === 0 ? 1 : (val - stats.medias[j]) / stats.stds[j]));
 }
 
-function entrenarLogisticaL2(X, y, { lr = 0.1, epochs = 200, lambdaL2 = 0.1 }) {
+// Partición estratificada determinista 80% Train / 20% Test conservando proporción de clases (0 y 1)
+function particionEstratificada(rawX, rawY, testRatio = 0.2) {
+  const idxPos = [];
+  const idxNeg = [];
+  rawY.forEach((y, i) => (y === 1 ? idxPos.push(i) : idxNeg.push(i)));
+
+  const splitClase = (indices) => {
+    if (indices.length === 0) return { tr: [], te: [] };
+    if (indices.length === 1) return { tr: [indices[0]], te: [] };
+    const nTest = Math.max(1, Math.round(indices.length * testRatio));
+    const step = indices.length / nTest;
+    const testSet = new Set();
+    for (let k = 0; k < nTest; k++) {
+      testSet.add(indices[Math.min(indices.length - 1, Math.floor(k * step + step / 2))]);
+    }
+    const tr = [];
+    const te = [];
+    indices.forEach(idx => (testSet.has(idx) ? te.push(idx) : tr.push(idx)));
+    return { tr, te };
+  };
+
+  const posSplit = splitClase(idxPos);
+  const negSplit = splitClase(idxNeg);
+
+  const trainIndices = [...posSplit.tr, ...negSplit.tr];
+  const testIndices = [...posSplit.te, ...negSplit.te];
+
+  return {
+    rawXTrain: trainIndices.map(i => rawX[i]),
+    yTrain: trainIndices.map(i => rawY[i]),
+    rawXTest: testIndices.map(i => rawX[i]),
+    yTest: testIndices.map(i => rawY[i])
+  };
+}
+
+function entrenarLogisticaL2(X, y, { lr = 0.1, epochs = 200, lambdaL2 = 0.1, pesoPositivo = 1.8 }) {
   const n = X.length;
   const dims = X[0].length;
   const w = new Array(dims).fill(0);
@@ -218,13 +252,14 @@ function entrenarLogisticaL2(X, y, { lr = 0.1, epochs = 200, lambdaL2 = 0.1 }) {
     const grad = new Array(dims).fill(0);
     for (let i = 0; i < n; i++) {
       const z = X[i].reduce((acc, xij, j) => acc + xij * w[j], 0);
-      const err = sigmoid(z) - y[i];
+      // Ponderación balanceada de clase minoritaria (class_weight='balanced')
+      const sampleWeight = y[i] === 1 ? pesoPositivo : 1.0;
+      const err = (sigmoid(z) - y[i]) * sampleWeight;
       for (let j = 0; j < dims; j++) {
         grad[j] += err * X[i][j];
       }
     }
     for (let j = 0; j < dims; j++) {
-      // Regularización L2 (Ridge) aplicada a todos los pesos excepto el sesgo (j=0)
       const regTerm = j === 0 ? 0 : (lambdaL2 * w[j]);
       w[j] -= lr * ((grad[j] + regTerm) / n);
     }
@@ -232,7 +267,7 @@ function entrenarLogisticaL2(X, y, { lr = 0.1, epochs = 200, lambdaL2 = 0.1 }) {
   return w;
 }
 
-function evaluarClasificador(X, y, w, umbral = 0.5) {
+function evaluarClasificador(X, y, w, umbral = 0.45) {
   const sigmoid = z => 1 / (1 + Math.exp(-Math.max(-20, Math.min(20, z))));
   let tp = 0, tn = 0, fp = 0, fn = 0;
   for (let i = 0; i < X.length; i++) {
@@ -255,7 +290,6 @@ function evaluarClasificador(X, y, w, umbral = 0.5) {
 function entrenarYPredecirNoShow(dataset) {
   const trainAll = dataset.filter(d => d.es_finalizada);
 
-  // Extracción de vector base + términos polinómicos (para evaluar sobreajuste)
   const extraerVector = d => {
     const ant = d.anticipacion_dias;
     const finDeSemana = (d.dia_semana === 5 || d.dia_semana === 6) ? 1 : 0;
@@ -269,8 +303,8 @@ function entrenarYPredecirNoShow(dataset) {
       rec,
       prevNoShow,
       horaTarde,
-      ant * prevNoShow, // Interacción no lineal 1
-      finDeSemana * horaTarde // Interacción no lineal 2
+      ant * prevNoShow,
+      finDeSemana * horaTarde
     ];
   };
 
@@ -279,37 +313,33 @@ function entrenarYPredecirNoShow(dataset) {
   let diagnosticoGeneralizacion = null;
 
   if (trainAll.length >= 10) {
-    // Partición determinista 80% Entrenamiento / 20% Validación (Test)
-    const splitIdx = Math.max(6, Math.floor(trainAll.length * 0.8));
     const rawX = trainAll.map(extraerVector);
     const rawY = trainAll.map(d => d.label_no_show);
 
-    const rawXTrain = rawX.slice(0, splitIdx);
-    const yTrain = rawY.slice(0, splitIdx);
-    const rawXTest = rawX.slice(splitIdx);
-    const yTest = rawY.slice(splitIdx);
+    // Partición Estratificada 80% Train / 20% Test
+    const { rawXTrain, yTrain, rawXTest, yTest } = particionEstratificada(rawX, rawY, 0.2);
 
     // Estandarización Z-Score ajustada SOLO en Train (evita data leakage)
     statsZ = calcularEstadisticasZScore(rawXTrain);
     const XTrain = rawXTrain.map(row => aplicarZScore(row, statsZ));
     const XTest = rawXTest.map(row => aplicarZScore(row, statsZ));
 
-    // 1) Modelo Subajustado (Underfitting): alta regularización lambda=25 y pocas épocas
-    const wUnder = entrenarLogisticaL2(XTrain, yTrain, { lr: 0.02, epochs: 15, lambdaL2: 25.0 });
-    const evalUnderTrain = evaluarClasificador(XTrain, yTrain, wUnder);
-    const evalUnderTest = evaluarClasificador(XTest, yTest, wUnder);
+    // 1) Modelo Subajustado (Underfitting): alta regularización lambda=30 y pocas épocas
+    const wUnder = entrenarLogisticaL2(XTrain, yTrain, { lr: 0.015, epochs: 12, lambdaL2: 30.0, pesoPositivo: 1.0 });
+    const evalUnderTrain = evaluarClasificador(XTrain, yTrain, wUnder, 0.5);
+    const evalUnderTest = evaluarClasificador(XTest, yTest, wUnder, 0.5);
 
-    // 2) Modelo Sobreajustado (Overfitting): sin regularización (lambda=0) y muchas épocas
-    const wOver = entrenarLogisticaL2(XTrain, yTrain, { lr: 0.45, epochs: 900, lambdaL2: 0.0 });
-    const evalOverTrain = evaluarClasificador(XTrain, yTrain, wOver);
-    const evalOverTest = evaluarClasificador(XTest, yTest, wOver);
+    // 2) Modelo Sobreajustado (Overfitting): sin regularización (lambda=0) y exceso de épocas
+    const wOver = entrenarLogisticaL2(XTrain, yTrain, { lr: 0.55, epochs: 1200, lambdaL2: 0.0, pesoPositivo: 2.2 });
+    const evalOverTrain = evaluarClasificador(XTrain, yTrain, wOver, 0.45);
+    const evalOverTest = evaluarClasificador(XTest, yTest, wOver, 0.45);
 
-    // 3) Grid Search de Hiperparámetros (lambdaL2 y learning rate)
+    // 3) Grid Search de Hiperparámetros (lambdaL2 y tasa de aprendizaje)
     const rejilla = [
-      { lambdaL2: 0.05, lr: 0.12, epochs: 220 },
-      { lambdaL2: 0.25, lr: 0.12, epochs: 220 },
-      { lambdaL2: 1.0, lr: 0.10, epochs: 220 },
-      { lambdaL2: 3.0, lr: 0.08, epochs: 220 }
+      { lambdaL2: 0.05, lr: 0.14, epochs: 240, pesoPositivo: 1.8 },
+      { lambdaL2: 0.25, lr: 0.12, epochs: 240, pesoPositivo: 1.8 },
+      { lambdaL2: 0.80, lr: 0.10, epochs: 240, pesoPositivo: 1.8 },
+      { lambdaL2: 2.00, lr: 0.08, epochs: 240, pesoPositivo: 1.8 }
     ];
 
     let mejorCombo = rejilla[1];
@@ -318,8 +348,8 @@ function entrenarYPredecirNoShow(dataset) {
 
     rejilla.forEach(cfg => {
       const wCand = entrenarLogisticaL2(XTrain, yTrain, cfg);
-      const metTest = evaluarClasificador(XTest, yTest, wCand);
-      const score = metTest.accuracy * 0.6 + metTest.f1 * 0.4;
+      const metTest = evaluarClasificador(XTest, yTest, wCand, 0.45);
+      const score = metTest.f1 * 0.55 + metTest.accuracy * 0.45;
       if (score >= mejorScoreVal) {
         mejorScoreVal = score;
         mejorCombo = cfg;
@@ -330,11 +360,11 @@ function entrenarYPredecirNoShow(dataset) {
     // Reentrenar modelo óptimo sobre el 100% de datos históricos con los mejores hiperparámetros
     const XFull = rawX.map(row => aplicarZScore(row, statsZ));
     wOptimo = entrenarLogisticaL2(XFull, rawY, mejorCombo);
-    const evalOptTrain = evaluarClasificador(XTrain, yTrain, mejorW);
-    const evalOptTest = evaluarClasificador(XTest, yTest, mejorW);
+    const evalOptTrain = evaluarClasificador(XTrain, yTrain, mejorW, 0.45);
+    const evalOptTest = evaluarClasificador(XTest, yTest, mejorW, 0.45);
 
     diagnosticoGeneralizacion = {
-      split: `80% Train (${XTrain.length}) / 20% Test (${XTest.length})`,
+      split: `Estratificado 80% Train (${XTrain.length}) / 20% Test (${XTest.length})`,
       mejoresHiperparametros: {
         regularizacion_L2_lambda: mejorCombo.lambdaL2,
         tasa_aprendizaje_alpha: mejorCombo.lr,
@@ -344,7 +374,7 @@ function entrenarYPredecirNoShow(dataset) {
       comparativa: [
         {
           modelo: 'Subajustado (Underfitting)',
-          config: 'λ = 25.0 · 15 épocas',
+          config: 'λ = 30.0 · 12 épocas',
           train_acc: evalUnderTrain.accuracy,
           test_acc: evalUnderTest.accuracy,
           brecha: Number((evalUnderTrain.accuracy - evalUnderTest.accuracy).toFixed(1)),
@@ -352,7 +382,7 @@ function entrenarYPredecirNoShow(dataset) {
         },
         {
           modelo: 'Sobreajustado (Overfitting)',
-          config: 'λ = 0.0 · 900 épocas',
+          config: 'λ = 0.0 · 1200 épocas',
           train_acc: evalOverTrain.accuracy,
           test_acc: evalOverTest.accuracy,
           brecha: Number((evalOverTrain.accuracy - evalOverTest.accuracy).toFixed(1)),
@@ -540,7 +570,6 @@ function segmentarClientesKMeans(dataset) {
     return { ...c, cluster, color, clusterId };
   });
 
-  // Calcular Coeficiente de Silueta sobre vectores normalizados [Recencia, Frecuencia, Monetario]
   const maxR = Math.max(1, ...segmentos.map(s => s.recencia_dias));
   const maxF = Math.max(1, ...segmentos.map(s => s.frecuencia));
   const maxM = Math.max(1, ...segmentos.map(s => s.gasto));
