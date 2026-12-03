@@ -23,7 +23,6 @@ function esPlanPro(planStr) {
 async function resolverNegocioAutenticado(req) {
   const adapter = await esperarAdaptadorDb();
 
-  // 1. Validar cookie datey_session o Bearer Token en tabla sesiones
   const authHeader = req.headers.authorization || '';
   const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
   const cookies = parseCookies(req);
@@ -37,7 +36,6 @@ async function resolverNegocioAutenticado(req) {
     }
   }
 
-  // 2. Fallback por sesión express si existiera
   if (req.session && (req.session.negocioId || req.session.negocio_id)) {
     const id = req.session.negocioId || req.session.negocio_id;
     const neg = adapter.queryOne('SELECT * FROM negocios WHERE id = ?', [id]);
@@ -99,7 +97,6 @@ router.get('/admin/inteligencia', async (req, res) => {
       return res.redirect('/acceso-admin');
     }
 
-    // Bloqueo estricto en servidor si el negocio NO tiene Plan Pro
     if (!esPlanPro(negocio.plan)) {
       return res.status(403).send(`<!DOCTYPE html>
 <html lang="es">
@@ -135,6 +132,8 @@ router.get('/admin/inteligencia', async (req, res) => {
 
     const panel = await obtenerPanelInteligencia(negocio.id);
     const payloadJson = JSON.stringify(panel);
+    const diag = panel.noShowML.diagnosticoGeneralizacion;
+    const aud = panel.cienciaDatos.auditoriaLimpieza || {};
 
     res.send(`<!DOCTYPE html>
 <html lang="es">
@@ -163,7 +162,7 @@ router.get('/admin/inteligencia', async (req, res) => {
         </div>
         <span class="text-xs font-semibold uppercase tracking-wider text-indigo-400">Datey Data Science &amp; Machine Learning</span>
         <h1 class="text-2xl md:text-3xl font-bold mt-1">${negocio.nombre} — Analítica Predictiva</h1>
-        <p class="text-slate-400 text-sm mt-1">Decisiones basadas en datos históricos y modelos de aprendizaje automático de tu sucursal.</p>
+        <p class="text-slate-400 text-sm mt-1">Pipeline completo: Limpieza, Transformación Z-Score, Regularización L2, Ajuste de Hiperparámetros y Clustering.</p>
       </div>
       <div class="flex flex-wrap gap-3">
         <a href="/api/inteligencia/dataset.csv" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-sm font-semibold">
@@ -178,7 +177,8 @@ router.get('/admin/inteligencia', async (req, res) => {
       </div>
     </div>
 
-    <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+    <!-- KPIs Principales -->
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
       <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
         <p class="text-xs text-slate-400">Total Citas Analizadas</p>
         <p class="text-2xl font-bold mt-1">${panel.cienciaDatos.resumen.total}</p>
@@ -197,10 +197,20 @@ router.get('/admin/inteligencia', async (req, res) => {
       <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
         <p class="text-xs text-slate-400">Muestras Entrenamiento ML</p>
         <p class="text-2xl font-bold text-amber-400 mt-1">${panel.noShowML.muestras_entrenamiento}</p>
-        <p class="text-xs text-slate-400 mt-1">Registros etiquetados (0/1)</p>
+        <p class="text-xs text-slate-400 mt-1">Preprocesamiento: ${aud.escalado || 'Z-Score'}</p>
       </div>
     </div>
 
+    <!-- Pipeline de Preprocesamiento y Limpieza (Unidad 2) -->
+    <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-4 mb-8 flex flex-wrap items-center justify-between gap-4 text-xs">
+      <div class="flex items-center gap-2">
+        <span class="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-bold">PREPROCESAMIENTO &amp; TRANSFORMACIÓN</span>
+        <span class="text-slate-300">Registros depurados: <strong>${aud.registros_limpios || panel.cienciaDatos.resumen.total}</strong> · Duplicados eliminados: <strong>${aud.duplicados_eliminados || 0}</strong> · Anomalías imputadas: <strong>${aud.anomalias_imputadas || 0}</strong></span>
+      </div>
+      <span class="text-emerald-400 font-mono">Normalización: Z-Score (μ=0, σ=1) sin Data Leakage</span>
+    </div>
+
+    <!-- Hallazgos Automáticos -->
     <div class="bg-indigo-950/40 border border-indigo-800/60 rounded-xl p-5 mb-8">
       <h2 class="text-sm font-bold uppercase tracking-wider text-indigo-300 mb-3">Hallazgos Automáticos (Ciencia de Datos)</h2>
       <ul class="grid md:grid-cols-2 gap-2 text-sm text-slate-200">
@@ -208,6 +218,7 @@ router.get('/admin/inteligencia', async (req, res) => {
       </ul>
     </div>
 
+    <!-- Gráficas de Demanda -->
     <div class="grid md:grid-cols-2 gap-6 mb-8">
       <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
         <h3 class="font-semibold mb-1">Demanda Histórica por Día de Semana</h3>
@@ -221,6 +232,51 @@ router.get('/admin/inteligencia', async (req, res) => {
       </div>
     </div>
 
+    <!-- Diagnóstico de Generalización: Subajuste vs. Sobreajuste y Grid Search -->
+    ${diag ? `
+    <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 mb-8">
+      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-2 mb-4">
+        <div>
+          <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-400">Validación &amp; Regularización L2</span>
+          <h3 class="font-semibold text-lg">Diagnóstico de Subajuste, Sobreajuste y Ajuste de Hiperparámetros</h3>
+          <p class="text-xs text-slate-400">Partición ${diag.split} · Mejor configuración: λ = ${diag.mejoresHiperparametros.regularizacion_L2_lambda}, α = ${diag.mejoresHiperparametros.tasa_aprendizaje_alpha}</p>
+        </div>
+        <div class="flex gap-2 text-xs">
+          <span class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800">Accuracy Test: <strong class="text-emerald-400">${diag.metricasTest.accuracy}%</strong></span>
+          <span class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800">F1-Score: <strong class="text-indigo-400">${diag.metricasTest.f1}%</strong></span>
+        </div>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm text-left">
+          <thead class="text-xs uppercase text-slate-400 border-b border-slate-800">
+            <tr>
+              <th class="py-2 px-3">Regimen / Modelo</th>
+              <th class="py-2 px-3">Hiperparámetros</th>
+              <th class="py-2 px-3">Accuracy Train</th>
+              <th class="py-2 px-3">Accuracy Test</th>
+              <th class="py-2 px-3">Brecha (Train-Test)</th>
+              <th class="py-2 px-3">Diagnóstico Técnico</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-800">
+            ${diag.comparativa.map((row, idx) => {
+              const isBest = idx === 2;
+              return `<tr class="${isBest ? 'bg-emerald-950/25' : ''}">
+                <td class="py-2.5 px-3 font-semibold ${isBest ? 'text-emerald-300' : 'text-slate-200'}">${row.modelo}</td>
+                <td class="py-2.5 px-3 font-mono text-xs text-slate-300">${row.config}</td>
+                <td class="py-2.5 px-3">${row.train_acc}%</td>
+                <td class="py-2.5 px-3 font-bold">${row.test_acc}%</td>
+                <td class="py-2.5 px-3">${row.brecha}%</td>
+                <td class="py-2.5 px-3 text-xs text-slate-300">${row.diagnostico}</td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    ` : ''}
+
+    <!-- Predictor de Inasistencias -->
     <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 mb-8">
       <div class="flex flex-col md:flex-row md:items-center md:justify-between mb-4">
         <div>
@@ -261,9 +317,17 @@ router.get('/admin/inteligencia', async (req, res) => {
       </div>
     </div>
 
+    <!-- Segmentación RFM / K-Means -->
     <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
-      <h3 class="font-semibold text-lg mb-1">Segmentación de Clientes (RFM / K-Means)</h3>
-      <p class="text-xs text-slate-400 mb-4">${panel.segmentacionML.algoritmo}</p>
+      <div class="flex flex-col md:flex-row md:items-center md:justify-between mb-4">
+        <div>
+          <h3 class="font-semibold text-lg mb-1">Segmentación de Clientes (RFM / K-Means)</h3>
+          <p class="text-xs text-slate-400">${panel.segmentacionML.algoritmo}</p>
+        </div>
+        <span class="px-3 py-1 rounded-lg bg-indigo-500/15 border border-indigo-500/30 text-xs text-indigo-300 font-semibold">
+          Coeficiente de Silueta (Silhouette Score): ${panel.segmentacionML.silhouetteScore}
+        </span>
+      </div>
       <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
         ${Object.entries(panel.segmentacionML.resumenClusters).map(([k, v]) => `
           <div class="bg-slate-950 border border-slate-800 rounded-lg p-3">

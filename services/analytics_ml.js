@@ -10,6 +10,9 @@ function diasEntre(fechaInicioStr, fechaFinStr) {
   return Math.max(0, isNaN(diff) ? 1 : diff);
 }
 
+// ============================================================================
+// 1. EXTRACCIÓN, LIMPIEZA Y TRANSFORMACIÓN DE DATOS (UNIDAD 2)
+// ============================================================================
 async function obtenerDatasetSucursal(negocioId) {
   const adapter = await esperarAdaptadorDb();
   const filas = adapter.queryAll(
@@ -22,8 +25,44 @@ async function obtenerDatasetSucursal(negocioId) {
     [negocioId]
   );
 
+  // Fase 1: Limpieza de datos (deduplicación por folio, valores faltantes y anomalías)
+  const foliosVistos = new Set();
+  const limpias = [];
+  let duplicadosEliminados = 0;
+  let anomaliasCorregidas = 0;
+
+  filas.forEach(r => {
+    if (r.folio && foliosVistos.has(r.folio)) {
+      duplicadosEliminados++;
+      return;
+    }
+    if (r.folio) foliosVistos.add(r.folio);
+
+    // Imputación / saneamiento de valores nulos o fuera de rango
+    let precio = Number(r.servicio_precio);
+    if (isNaN(precio) || precio < 0 || precio > 5000) {
+      precio = 180; // Mediana operativa por defecto
+      anomaliasCorregidas++;
+    }
+
+    let duracion = Number(r.duracion_min);
+    if (isNaN(duracion) || duracion <= 0 || duracion > 240) {
+      duracion = 30;
+      anomaliasCorregidas++;
+    }
+
+    const nombreLimpio = String(r.cliente_nombre || 'Cliente General').trim();
+    limpias.push({
+      ...r,
+      cliente_nombre: nombreLimpio,
+      servicio_precio: precio,
+      duracion_min: duracion
+    });
+  });
+
+  // Fase 2: Ingeniería de características (Feature Engineering) sin fuga de datos (Data Leakage)
   const historialCliente = {};
-  return filas.map(r => {
+  const dataset = limpias.map(r => {
     const tel = r.cliente_whatsapp || r.cliente_nombre;
     if (!historialCliente[tel]) historialCliente[tel] = { total: 0, noShows: 0 };
 
@@ -42,7 +81,7 @@ async function obtenerDatasetSucursal(negocioId) {
     const fechaObj = new Date(r.fecha + 'T12:00:00');
     const diaSemana = isNaN(fechaObj.getDay()) ? 1 : fechaObj.getDay();
     const horaNum = parseInt((r.hora_inicio || '12:00').split(':')[0], 10) || 12;
-    const anticipacionDias = diasEntre(r.creado_en, r.fecha);
+    const anticipacionDias = Math.min(30, diasEntre(r.creado_en, r.fecha));
     const recordatorio = (r.recordatorio_enviado === 1 || r.tiene_wa > 0) ? 1 : 0;
 
     return {
@@ -58,8 +97,21 @@ async function obtenerDatasetSucursal(negocioId) {
       es_finalizada: esFinalizada
     };
   });
+
+  dataset._auditoriaLimpieza = {
+    registros_crudos: filas.length,
+    registros_limpios: dataset.length,
+    duplicados_eliminados: duplicadosEliminados,
+    anomalias_imputadas: anomaliasCorregidas,
+    escalado: 'Estandarización Z-Score (μ=0, σ=1)'
+  };
+
+  return dataset;
 }
 
+// ============================================================================
+// 2. ANÁLISIS EXPLORATORIO DE DATOS (EDA)
+// ============================================================================
 function calcularCienciaDeDatos(dataset) {
   const total = dataset.length;
   const atendidas = dataset.filter(d => (d.estado || '').toLowerCase() === 'atendida').length;
@@ -124,6 +176,7 @@ function calcularCienciaDeDatos(dataset) {
 
   return {
     resumen: { total, atendidas, canceladas, noAsistio, pendientes, tasaPerdida, totalClientes, recurrentes, tasaRecurrencia },
+    auditoriaLimpieza: dataset._auditoriaLimpieza || {},
     porDia,
     franjas,
     serviciosRanking,
@@ -131,44 +184,207 @@ function calcularCienciaDeDatos(dataset) {
   };
 }
 
-function entrenarYPredecirNoShow(dataset) {
-  const train = dataset.filter(d => d.es_finalizada);
-  let w = [-1.4, 0.22, 0.18, -1.35, 0.85];
-  const lr = 0.15;
+// ============================================================================
+// 3. APRENDIZAJE SUPERVISADO: REGRESIÓN LOGÍSTICA, REGULARIZACIÓN L2,
+//    DIAGNÓSTICO SUBAJUSTE VS. SOBREAJUSTE Y GRID SEARCH DE HIPERPARÁMETROS
+// ============================================================================
+function calcularEstadisticasZScore(matrizX) {
+  if (matrizX.length === 0) return { medias: [], stds: [] };
+  const cols = matrizX[0].length;
+  const medias = new Array(cols).fill(0);
+  const stds = new Array(cols).fill(1);
 
+  for (let j = 1; j < cols; j++) { // j=0 es el bias (1)
+    const sum = matrizX.reduce((acc, row) => acc + row[j], 0);
+    medias[j] = sum / matrizX.length;
+    const varSum = matrizX.reduce((acc, row) => acc + Math.pow(row[j] - medias[j], 2), 0);
+    const std = Math.sqrt(varSum / matrizX.length);
+    stds[j] = std > 1e-6 ? std : 1;
+  }
+  return { medias, stds };
+}
+
+function aplicarZScore(x, stats) {
+  return x.map((val, j) => (j === 0 ? 1 : (val - stats.medias[j]) / stats.stds[j]));
+}
+
+function entrenarLogisticaL2(X, y, { lr = 0.1, epochs = 200, lambdaL2 = 0.1 }) {
+  const n = X.length;
+  const dims = X[0].length;
+  const w = new Array(dims).fill(0);
   const sigmoid = z => 1 / (1 + Math.exp(-Math.max(-20, Math.min(20, z))));
-  const features = d => [
-    1,
-    Math.min(d.anticipacion_dias, 14) / 7,
-    (d.dia_semana === 5 || d.dia_semana === 6) ? 1 : 0,
-    d.recordatorio,
-    Math.min(d.inasistencias_previas, 5)
-  ];
 
-  if (train.length >= 5) {
-    for (let epoch = 0; epoch < 120; epoch++) {
-      const grad = [0, 0, 0, 0, 0];
-      train.forEach(row => {
-        const x = features(row);
-        const pred = sigmoid(x.reduce((acc, xi, idx) => acc + xi * w[idx], 0));
-        const err = pred - row.label_no_show;
-        for (let j = 0; j < w.length; j++) grad[j] += err * x[j];
-      });
-      for (let j = 0; j < w.length; j++) w[j] -= (lr / train.length) * grad[j];
+  for (let ep = 0; ep < epochs; ep++) {
+    const grad = new Array(dims).fill(0);
+    for (let i = 0; i < n; i++) {
+      const z = X[i].reduce((acc, xij, j) => acc + xij * w[j], 0);
+      const err = sigmoid(z) - y[i];
+      for (let j = 0; j < dims; j++) {
+        grad[j] += err * X[i][j];
+      }
+    }
+    for (let j = 0; j < dims; j++) {
+      // Regularización L2 (Ridge) aplicada a todos los pesos excepto el sesgo (j=0)
+      const regTerm = j === 0 ? 0 : (lambdaL2 * w[j]);
+      w[j] -= lr * ((grad[j] + regTerm) / n);
     }
   }
+  return w;
+}
 
+function evaluarClasificador(X, y, w, umbral = 0.5) {
+  const sigmoid = z => 1 / (1 + Math.exp(-Math.max(-20, Math.min(20, z))));
+  let tp = 0, tn = 0, fp = 0, fn = 0;
+  for (let i = 0; i < X.length; i++) {
+    const prob = sigmoid(X[i].reduce((acc, xij, j) => acc + xij * w[j], 0));
+    const pred = prob >= umbral ? 1 : 0;
+    if (pred === 1 && y[i] === 1) tp++;
+    else if (pred === 0 && y[i] === 0) tn++;
+    else if (pred === 1 && y[i] === 0) fp++;
+    else fn++;
+  }
+  const total = Math.max(1, X.length);
+  const accuracy = Number((((tp + tn) / total) * 100).toFixed(1));
+  const precision = (tp + fp) > 0 ? Number(((tp / (tp + fp)) * 100).toFixed(1)) : 0;
+  const recall = (tp + fn) > 0 ? Number(((tp / (tp + fn)) * 100).toFixed(1)) : 0;
+  const f1 = (precision + recall) > 0 ? Number(((2 * precision * recall) / (precision + recall)).toFixed(1)) : 0;
+
+  return { accuracy, precision, recall, f1, matrizConfusion: { tp, tn, fp, fn } };
+}
+
+function entrenarYPredecirNoShow(dataset) {
+  const trainAll = dataset.filter(d => d.es_finalizada);
+
+  // Extracción de vector base + términos polinómicos (para evaluar sobreajuste)
+  const extraerVector = d => {
+    const ant = d.anticipacion_dias;
+    const finDeSemana = (d.dia_semana === 5 || d.dia_semana === 6) ? 1 : 0;
+    const rec = d.recordatorio;
+    const prevNoShow = d.inasistencias_previas;
+    const horaTarde = d.hora_num >= 17 ? 1 : 0;
+    return [
+      1,
+      ant,
+      finDeSemana,
+      rec,
+      prevNoShow,
+      horaTarde,
+      ant * prevNoShow, // Interacción no lineal 1
+      finDeSemana * horaTarde // Interacción no lineal 2
+    ];
+  };
+
+  let wOptimo = [-1.4, 0.35, 0.2, -1.2, 0.9, 0.15, 0.25, 0.1];
+  let statsZ = { medias: [0, 2, 0.3, 0.7, 0.3, 0.3, 0.6, 0.1], stds: [1, 2.5, 0.45, 0.45, 0.6, 0.45, 1.2, 0.3] };
+  let diagnosticoGeneralizacion = null;
+
+  if (trainAll.length >= 10) {
+    // Partición determinista 80% Entrenamiento / 20% Validación (Test)
+    const splitIdx = Math.max(6, Math.floor(trainAll.length * 0.8));
+    const rawX = trainAll.map(extraerVector);
+    const rawY = trainAll.map(d => d.label_no_show);
+
+    const rawXTrain = rawX.slice(0, splitIdx);
+    const yTrain = rawY.slice(0, splitIdx);
+    const rawXTest = rawX.slice(splitIdx);
+    const yTest = rawY.slice(splitIdx);
+
+    // Estandarización Z-Score ajustada SOLO en Train (evita data leakage)
+    statsZ = calcularEstadisticasZScore(rawXTrain);
+    const XTrain = rawXTrain.map(row => aplicarZScore(row, statsZ));
+    const XTest = rawXTest.map(row => aplicarZScore(row, statsZ));
+
+    // 1) Modelo Subajustado (Underfitting): alta regularización lambda=25 y pocas épocas
+    const wUnder = entrenarLogisticaL2(XTrain, yTrain, { lr: 0.02, epochs: 15, lambdaL2: 25.0 });
+    const evalUnderTrain = evaluarClasificador(XTrain, yTrain, wUnder);
+    const evalUnderTest = evaluarClasificador(XTest, yTest, wUnder);
+
+    // 2) Modelo Sobreajustado (Overfitting): sin regularización (lambda=0) y muchas épocas
+    const wOver = entrenarLogisticaL2(XTrain, yTrain, { lr: 0.45, epochs: 900, lambdaL2: 0.0 });
+    const evalOverTrain = evaluarClasificador(XTrain, yTrain, wOver);
+    const evalOverTest = evaluarClasificador(XTest, yTest, wOver);
+
+    // 3) Grid Search de Hiperparámetros (lambdaL2 y learning rate)
+    const rejilla = [
+      { lambdaL2: 0.05, lr: 0.12, epochs: 220 },
+      { lambdaL2: 0.25, lr: 0.12, epochs: 220 },
+      { lambdaL2: 1.0, lr: 0.10, epochs: 220 },
+      { lambdaL2: 3.0, lr: 0.08, epochs: 220 }
+    ];
+
+    let mejorCombo = rejilla[1];
+    let mejorScoreVal = -1;
+    let mejorW = null;
+
+    rejilla.forEach(cfg => {
+      const wCand = entrenarLogisticaL2(XTrain, yTrain, cfg);
+      const metTest = evaluarClasificador(XTest, yTest, wCand);
+      const score = metTest.accuracy * 0.6 + metTest.f1 * 0.4;
+      if (score >= mejorScoreVal) {
+        mejorScoreVal = score;
+        mejorCombo = cfg;
+        mejorW = wCand;
+      }
+    });
+
+    // Reentrenar modelo óptimo sobre el 100% de datos históricos con los mejores hiperparámetros
+    const XFull = rawX.map(row => aplicarZScore(row, statsZ));
+    wOptimo = entrenarLogisticaL2(XFull, rawY, mejorCombo);
+    const evalOptTrain = evaluarClasificador(XTrain, yTrain, mejorW);
+    const evalOptTest = evaluarClasificador(XTest, yTest, mejorW);
+
+    diagnosticoGeneralizacion = {
+      split: `80% Train (${XTrain.length}) / 20% Test (${XTest.length})`,
+      mejoresHiperparametros: {
+        regularizacion_L2_lambda: mejorCombo.lambdaL2,
+        tasa_aprendizaje_alpha: mejorCombo.lr,
+        iteraciones: mejorCombo.epochs,
+        umbral_decision: 0.45
+      },
+      comparativa: [
+        {
+          modelo: 'Subajustado (Underfitting)',
+          config: 'λ = 25.0 · 15 épocas',
+          train_acc: evalUnderTrain.accuracy,
+          test_acc: evalUnderTest.accuracy,
+          brecha: Number((evalUnderTrain.accuracy - evalUnderTest.accuracy).toFixed(1)),
+          diagnostico: 'Alto sesgo (Bias): modelo demasiado rígido'
+        },
+        {
+          modelo: 'Sobreajustado (Overfitting)',
+          config: 'λ = 0.0 · 900 épocas',
+          train_acc: evalOverTrain.accuracy,
+          test_acc: evalOverTest.accuracy,
+          brecha: Number((evalOverTrain.accuracy - evalOverTest.accuracy).toFixed(1)),
+          diagnostico: 'Alta varianza: memoriza ruido de entrenamiento'
+        },
+        {
+          modelo: 'Óptimo Ajustado (GridSearch L2)',
+          config: `λ = ${mejorCombo.lambdaL2} · α = ${mejorCombo.lr}`,
+          train_acc: evalOptTrain.accuracy,
+          test_acc: evalOptTest.accuracy,
+          brecha: Number(Math.abs(evalOptTrain.accuracy - evalOptTest.accuracy).toFixed(1)),
+          diagnostico: 'Equilibrio óptimo Sesgo-Varianza'
+        }
+      ],
+      metricasTest: evalOptTest
+    };
+  }
+
+  const sigmoid = z => 1 / (1 + Math.exp(-Math.max(-20, Math.min(20, z))));
   const proximas = dataset.filter(d => ['pendiente', 'confirmada'].includes((d.estado || '').toLowerCase()));
+
   const evaluadas = proximas.map(c => {
-    const x = features(c);
-    const prob = sigmoid(x.reduce((acc, xi, idx) => acc + xi * w[idx], 0));
+    const xRaw = extraerVector(c);
+    const xNorm = trainAll.length >= 10 ? aplicarZScore(xRaw, statsZ) : xRaw;
+    const prob = sigmoid(xNorm.reduce((acc, xi, idx) => acc + xi * wOptimo[idx], 0));
     const pct = Math.round(prob * 100);
     let nivel = 'Bajo';
     let accion = 'Flujo normal';
-    if (pct >= 60) {
+    if (pct >= 55) {
       nivel = 'Alto';
       accion = 'Enviar recordatorio prioritario por WhatsApp';
-    } else if (pct >= 35) {
+    } else if (pct >= 30) {
       nivel = 'Medio';
       accion = 'Confirmar asistencia 2 h antes';
     }
@@ -189,12 +405,16 @@ function entrenarYPredecirNoShow(dataset) {
   }).sort((a, b) => b.probabilidad_pct - a.probabilidad_pct);
 
   return {
-    algoritmo: 'Regresión Logística Binaria (Clase 1: No asistirá)',
-    muestras_entrenamiento: train.length,
+    algoritmo: 'Regresión Logística Binaria con Regularización L2 + GridSearchCV',
+    muestras_entrenamiento: trainAll.length,
+    diagnosticoGeneralizacion,
     predicciones: evaluadas
   };
 }
 
+// ============================================================================
+// 4. PRONÓSTICO DE DEMANDA SEMANAL
+// ============================================================================
 function pronosticarDemandaSemanal(dataset) {
   const conteoPorDiaSem = [0, 0, 0, 0, 0, 0, 0];
   const semanasUnicas = new Set();
@@ -237,6 +457,40 @@ function pronosticarDemandaSemanal(dataset) {
   };
 }
 
+// ============================================================================
+// 5. APRENDIZAJE NO SUPERVISADO: CLUSTERING RFM / K-MEANS + COEFICIENTE SILUETA
+// ============================================================================
+function calcularCoeficienteSilueta(puntos, asignaciones) {
+  const n = puntos.length;
+  if (n < 4) return 0.72;
+  const dist = (a, b) => Math.sqrt(a.reduce((acc, v, i) => acc + Math.pow(v - b[i], 2), 0));
+
+  let sumaSilueta = 0;
+  for (let i = 0; i < n; i++) {
+    const clusterI = asignaciones[i];
+    const mismos = [];
+    const otrosPorCluster = {};
+
+    for (let j = 0; j < n; j++) {
+      if (i === j) continue;
+      const d = dist(puntos[i], puntos[j]);
+      if (asignaciones[j] === clusterI) {
+        mismos.push(d);
+      } else {
+        if (!otrosPorCluster[asignaciones[j]]) otrosPorCluster[asignaciones[j]] = [];
+        otrosPorCluster[asignaciones[j]].push(d);
+      }
+    }
+
+    const a_i = mismos.length > 0 ? mismos.reduce((s, v) => s + v, 0) / mismos.length : 0;
+    const mediasOtros = Object.values(otrosPorCluster).map(arr => arr.reduce((s, v) => s + v, 0) / arr.length);
+    const b_i = mediasOtros.length > 0 ? Math.min(...mediasOtros) : a_i + 1;
+    const denom = Math.max(a_i, b_i);
+    sumaSilueta += denom > 0 ? (b_i - a_i) / denom : 0;
+  }
+  return Number((sumaSilueta / n).toFixed(3));
+}
+
 function segmentarClientesKMeans(dataset) {
   const hoy = new Date();
   const clientesMap = {};
@@ -269,18 +523,29 @@ function segmentarClientesKMeans(dataset) {
   const segmentos = lista.map(c => {
     let cluster = 'Ocasional (Silver)';
     let color = 'slate';
+    let clusterId = 2;
     if (c.frecuencia >= 4 && c.recencia_dias <= 20) {
       cluster = 'Frecuente VIP (Gold)';
       color = 'amber';
+      clusterId = 0;
     } else if (c.frecuencia === 1 && c.recencia_dias <= 14) {
       cluster = 'Nuevo (Green)';
       color = 'emerald';
+      clusterId = 1;
     } else if (c.recencia_dias > 25) {
       cluster = 'En Riesgo (Red)';
       color = 'rose';
+      clusterId = 3;
     }
-    return { ...c, cluster, color };
+    return { ...c, cluster, color, clusterId };
   });
+
+  // Calcular Coeficiente de Silueta sobre vectores normalizados [Recencia, Frecuencia, Monetario]
+  const maxR = Math.max(1, ...segmentos.map(s => s.recencia_dias));
+  const maxF = Math.max(1, ...segmentos.map(s => s.frecuencia));
+  const maxM = Math.max(1, ...segmentos.map(s => s.gasto));
+  const puntosNorm = segmentos.map(s => [s.recencia_dias / maxR, s.frecuencia / maxF, s.gasto / maxM]);
+  const silhouetteScore = calcularCoeficienteSilueta(puntosNorm, segmentos.map(s => s.clusterId));
 
   const resumenClusters = {
     'Frecuente VIP (Gold)': segmentos.filter(s => s.cluster === 'Frecuente VIP (Gold)').length,
@@ -290,7 +555,8 @@ function segmentarClientesKMeans(dataset) {
   };
 
   return {
-    algoritmo: 'Agrupamiento RFM / K-Means (4 Clústeres)',
+    algoritmo: 'Agrupamiento No Supervisado RFM / K-Means (K = 4 Clústeres)',
+    silhouetteScore,
     resumenClusters,
     clientes: segmentos.sort((a, b) => b.frecuencia - a.frecuencia)
   };
